@@ -1,0 +1,4459 @@
+-- Script Path: game:GetService("ReplicatedStorage").Modules.AimAssist
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Modules.AimAssist
+-- Decompile time: 4.86 ms
+
+local v1, v2
+local Players = game:GetService("Players")
+local GuiService = game:GetService("GuiService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Blind = require(script.Parent.Blind)
+local u30 = {"Head", "UpperTorso"}
+local u33 = {"UpperTorso", "LowerTorso"}
+local u36 = {"Head", "UpperTorso", "LowerTorso"}
+local LocalPlayer = Players.LocalPlayer
+local u47 = GuiService:IsTenFootInterface()
+
+if not u47 then
+    u47 = game.GameId ~= 115797356
+end
+
+local u50 = RaycastParams.new()
+u50.FilterType = Enum.RaycastFilterType.Exclude
+local u53 = RaycastParams.new()
+u53.FilterType = Enum.RaycastFilterType.Include
+local u55 = nil
+local u56 = nil
+local u57 = nil
+local u58 = 0
+local u59 = {LastLookScale = 1, MagnetCount = 0}
+
+local function refreshFilters(a1) -- Line: 40; upvalues: u55 (ref), u57 (ref), u50 (val); types: a1: userdata
+    local Map = workspace:FindFirstChild("Map")
+
+    if a1 == u55 and Map == u57 then
+        return
+    end
+
+    local v1 = {a1, workspace.CurrentCamera}
+    table.insert(v1, (workspace:FindFirstChild("Debris")))
+    table.insert(v1, (workspace:FindFirstChild("Ray_Ignore")))
+    table.insert(v1, Map and Map:FindFirstChild("Clips"))
+
+    u50.FilterDescendantsInstances = v1
+    u55 = a1
+    u57 = Map
+end
+
+local function isBlinded() -- Line: 60; upvalues: Blind (val)
+    return 0.5 < Blind.GetBlindness()
+end
+
+local function canSee(a1, a2, a3)
+    -- Line: 64
+    -- upvalues: u50 (val), u56 (ref), u53 (val)
+    -- types: a1: vector, a2: userdata, a3: userdata
+    local v1 = a2.Position - a1
+    local v2 = workspace:Raycast(a1, v1, u50)
+
+    if v2 and not v2.Instance:IsDescendantOf(a3) then
+        return false
+    end
+
+    local Ray_Ignore = workspace:FindFirstChild("Ray_Ignore")
+    local Smokes = Ray_Ignore and Ray_Ignore:FindFirstChild("Smokes")
+
+    if not Smokes then
+        return true
+    end
+
+    if Smokes ~= u56 then
+        u53.FilterDescendantsInstances = {Smokes}
+        u56 = Smokes
+    end
+
+    local v3 = workspace:Raycast(a1, v1, u53)
+
+    return not (v3 and v3.Instance:GetAttribute("Enabled") == true)
+end
+
+local function usingPad() -- Line: 90; upvalues: UserInputService (val), u58 (ref), RunService (val)
+    if UserInputService.PreferredInput ~= Enum.PreferredInput.Gamepad
+        and not (os.clock() - u58 < 5) then
+        return RunService:IsStudio() and script.Parent.Pad:GetAttribute("StudioForce") == true
+    end
+
+    return true
+end
+
+local function aimingTeam() -- Line: 100; upvalues: LocalPlayer (val), Blind (val), refreshFilters (val)
+    local Character = LocalPlayer.Character
+    local Status = LocalPlayer:FindFirstChild("Status")
+
+    if Character and Status and Status.Alive.Value and not (0.5 < Blind.GetBlindness()) then
+        refreshFilters(Character)
+        return Status.Team.Value
+    end
+
+    return nil
+end
+
+local function enemyCharacters(a1)
+    -- Line: 113
+    -- upvalues: ReplicatedStorage (val), Players (val), LocalPlayer (val)
+    -- types: a1: string
+    local Character, Status
+    local v1 = ReplicatedStorage.gametype.Value == "deathmatch"
+    local v2 = {}
+
+    for i, j in Players:GetPlayers() do
+        Status = j:FindFirstChild("Status")
+        Character = j.Character
+
+        if j ~= LocalPlayer and Status and Character and Status.Alive.Value then
+            if Status.Team.Value ~= a1 or v1 then
+                table.insert(v2, Character)
+            end
+        end
+    end
+
+    return v2
+end
+
+local function nearestPart(a1, a2, a3, a4, a5)
+    -- Line: 136
+    -- upvalues: enemyCharacters (val), canSee (val)
+    -- types: a1: vector, a2: vector, a3: string, a4: table, a5: number
+    local Magnitude, Unit, v1, v2, v3
+    local v4 = script:GetAttribute("Range") or 250
+    local v5 = nil
+    local v6 = nil
+    local v7 = a5
+
+    for i, j in enemyCharacters(a3) do
+        for k, n in a4 do
+            v1 = j:FindFirstChild(n)
+
+            if v1 and v1:IsA("BasePart") then
+                v2 = v1.Position - v8
+                Magnitude = v2.Magnitude
+
+                if not (v4 < Magnitude) and not (Magnitude < 1) then
+                    Unit = v2.Unit
+                    v3 = (math.acos((math.clamp(v9:Dot(Unit), -1, 1))))
+                        - math.atan(1 / Magnitude)
+
+                    if v3 < v7 and canSee(v8, v1, j) then
+                        v5 = v1
+                        v6 = j
+                        v7 = v3
+                    end
+                end
+            end
+        end
+    end
+
+    if not v5 then
+        return nil, nil, nil
+    end
+
+    return v5, v6, v7
+end
+
+local function lookScale()
+    -- Line: 173
+    -- upvalues: u47 (val), LocalPlayer (val), Blind (val), refreshFilters (val), nearestPart (val), u30 (val)
+    local Value, v1
+    local v2 = math.clamp(script:GetAttribute("Strength") or 0, 0, 0.9)
+
+    if not u47 or not (v2 > 0) then
+        Value = nil
+    else
+        local Character = LocalPlayer.Character
+        local Status = LocalPlayer:FindFirstChild("Status")
+
+        if not Character or not Status or not Status.Alive.Value then
+            Value = nil
+        elseif not (0.5 < Blind.GetBlindness()) then
+            refreshFilters(Character)
+
+            Value = Status.Team.Value
+        else
+            Value = nil
+        end
+    end
+
+    if not Value then
+        return 1
+    end
+
+    local CurrentCamera = workspace.CurrentCamera
+    local v3 = (math.rad(CurrentCamera.FieldOfView / 2)) * (script:GetAttribute("Radius") or 0.1)
+    _, _, v1 = nearestPart(CurrentCamera.CFrame.Position, CurrentCamera.CFrame.LookVector, Value, u30, v3)
+
+    if not v1 then
+        return 1
+    end
+
+    return 1 - v2 * (1 - math.max(0, v1) / v3)
+end
+
+function u59.GetLookScale() -- Line: 194; upvalues: u58 (ref), u59 (val), lookScale (val)
+    u58 = os.clock()
+    u59.LastLookScale = lookScale()
+
+    return u59.LastLookScale
+end
+
+function u59.GetRecoilScale() -- Line: 202; upvalues: u47 (val), usingPad (val)
+    if u47 and usingPad() then
+        return (math.max(0, (tonumber((script:GetAttribute("RecoilScale")))) or 1))
+    end
+
+    return 1
+end
+
+function u59.BendAim(a1)
+    -- Line: 212
+    -- upvalues: u47 (val), usingPad (val), LocalPlayer (val), Blind (val), refreshFilters (val), u36 (val), u33 (val)
+    -- upvalues: nearestPart (val), u50 (val), u59 (val)
+    -- types: a1: userdata
+    if u47 and usingPad() then
+        local v1 = math.rad((math.clamp(tonumber((script:GetAttribute("MagnetAngle"))) or 0, 0, 3)))
+        local v2 = tonumber((script:GetAttribute("MagnetChance"))) or 0
+
+        if not (v1 <= 0) and not (v2 <= math.random()) then
+            local Value
+            local Character = LocalPlayer.Character
+            local Status = LocalPlayer:FindFirstChild("Status")
+
+            if not Character or not Status or not Status.Alive.Value then
+                Value = nil
+            elseif not (0.5 < Blind.GetBlindness()) then
+                refreshFilters(Character)
+
+                Value = Status.Team.Value
+            else
+                Value = nil
+            end
+
+            if not Value then
+                return a1
+            end
+
+            local Position = a1.Position
+            local v3, v4 = nearestPart(Position, a1.LookVector, Value, if script:GetAttribute("MagnetHeadshots") ~= true then u33 else u36, v1)
+
+            if v3 and v4 then
+                local v5 = workspace:Raycast(Position, a1.LookVector * (v3.Position - Position).Magnitude * 1.5, u50)
+
+                if v5 and v5.Instance:IsDescendantOf(v4) then
+                    return a1
+                end
+
+                u59.MagnetCount = u59.MagnetCount + 1
+
+                return CFrame.lookAt(Position, v3.Position, a1.UpVector)
+            end
+
+            return a1
+        end
+
+        return a1
+    end
+
+    return a1
+end
+
+function u59.GetStopFriction() -- Line: 252; upvalues: u47 (val), usingPad (val)
+    if u47 and usingPad() then
+        return (math.max(1, (tonumber((script:GetAttribute("StopFriction")))) or 1))
+    end
+
+    return 1
+end
+
+return u59
+-- Script Path: game:GetService("ReplicatedStorage").Modules.BulletCast
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Modules.BulletCast
+-- Decompile time: 3.77 ms
+
+local u0 = {}
+local u1 = {}
+u1.__index = u1
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+RunService:IsStudio()
+
+local u15 = {
+    HeadHB = 4,
+    UpperTorso = 1,
+    LowerTorso = 1.25,
+    RightUpperArm = 1,
+    LeftUpperArm = 1,
+    RightLowerArm = 1,
+    LeftLowerArm = 1,
+    RightHand = 1,
+    LeftHand = 1,
+    RightUpperLeg = 0.75,
+    LeftUpperLeg = 0.75,
+    RightLowerLeg = 0.75,
+    LeftLowerLeg = 0.75,
+    RightFoot = 0.75,
+    LeftFoot = 0.75,
+}
+local u16 = {}
+
+for i, j in script.Objects:GetChildren() do
+    u16[j.Name] = (require(j))
+end
+
+local u31 = {"RightUpperLeg", "LeftUpperLeg", "RightLowerLeg", "LeftLowerLeg", "RightFoot", "LeftFoot"}
+
+function u0.IsLegShot(a1) -- Line: 120; upvalues: u31 (val); types: a1: userdata
+    for i, j in u31 do
+        if a1.Name == j then
+            return true
+        end
+    end
+
+    return false
+end
+
+function u0.IsHeadShot(a1) -- Line: 129; types: a1: userdata
+    return a1.Name == "HeadHB"
+end
+
+function u0.IsObjectType(a1, a2) -- Line: 133; upvalues: u16 (val); types: a1: userdata, a2: string
+    local v1 = u16[a2]
+
+    if not v1 then
+        return false
+    end
+
+    return v1.Check(a1)
+end
+
+function u0.GetObjectType(a1) -- Line: 139; upvalues: u16 (val); types: a1: userdata
+    for i, j in u16 do
+        if j.Check(a1) then
+            return i
+        end
+    end
+end
+
+function u0.HasBulletHoles(a1) -- Line: 147; upvalues: u16 (val); types: a1: string
+    local v1 = u16[a1]
+    local v2 = false
+
+    if v1 ~= nil then
+        v2 = v1.BulletHoles == true
+    end
+
+    return v2
+end
+
+function u0.GetIncludeList(a1)
+    -- Line: 152
+    -- upvalues: RunService (val), Players (val), u15 (val)
+    -- types: a1: boolean?
+    local Map = workspace:FindFirstChild("Map")
+
+    if not Map then
+        return {}
+    end
+
+    local v1 = {Map.Geometry, Map.Regen}
+
+    if not RunService:IsClient() then
+        if RunService:IsServer() then
+            table.insert(v1, workspace.Ray_Ignore.Smokes)
+        end
+
+        return v1
+    end
+
+    for i, j in Players:GetPlayers() do
+        if j ~= Players.LocalPlayer
+            and j.Character
+            and j.Character:FindFirstChildOfClass("Humanoid") then
+            for k, n in j.Character:GetChildren() do
+                if u15[n.Name] then
+                    table.insert(v1, n)
+                end
+            end
+        end
+    end
+
+    return v1
+end
+
+function u0.IsArmoredHit(a1, a2, a3) -- Line: 182; upvalues: u0 (val)
+    if a2 and not u0.IsLegShot(a1) and a2:FindFirstChild("Kevlar") then
+        if not a3 then
+            return true
+        end
+
+        if a3 and a2:FindFirstChild("Helmet") then
+            return true
+        end
+
+        return false
+    end
+
+    return false
+end
+
+function u0.GetDamageFallOff(a1, a2, a3, a4) -- Line: 191; types: a1: number, a2: number, a3: number, a4: number
+    local v1 = math.max(0, a3 - 18)
+    v1 = math.clamp((a2 / 100) ^ (v1 / 31.25), 0.05, 1)
+
+    return a1 * a4 * v1
+end
+
+function u0.GetSilencer(a1) -- Line: 214
+    if not a1 then
+        return false
+    end
+
+    return a1:FindFirstChild("Silencer2")
+end
+
+function u0.IsSilencerOn(a1) -- Line: 219
+    if not a1 or a1.Transparency == 1 then
+        return false
+    end
+
+    return true
+end
+
+function u0.GetLimbModifier(a1) -- Line: 225; upvalues: u15 (val); types: a1: string
+    return u15[a1]
+end
+
+function u0.new() -- Line: 229; upvalues: u1 (val)
+    local v1 = setmetatable(
+        {},
+        u1
+    )
+    v1.Params = RaycastParams.new()
+    v1.Params.IgnoreWater = true
+    v1.ExcludeList = nil
+    v1.IncludeList = nil
+    v1.PenetrationPower = 100
+    v1.Falloff = 1
+    v1.Hits = {}
+    v1._Casts = 0
+
+    return v1
+end
+
+function u1.Fire(a1, a2, a3) -- Line: 249; types: a1: table, a2: vector, a3: vector
+    a1.Hits = {}
+    a1.Params.ExcludeInstances = a1.ExcludeList
+    a1.Params.IncludeInstances = a1.IncludeList
+
+    a1:Raycast(a2, a3)
+
+    return a1.Hits
+end
+
+function u1:Raycast(a2, a3) -- Line: 259; types: self: table, a2: vector, a3: vector
+    if 16 <= self._Casts then
+        return
+    end
+
+    self._Casts = self._Casts + 1
+    self.Params.ExcludeInstances = self.ExcludeList
+    local v1 = workspace:Raycast(a2, a3, self.Params)
+
+    if not v1 then
+        return
+    end
+
+    if self:IsBlacklisted(v1.Instance) then
+        table.insert(self.ExcludeList, v1.Instance)
+        return self:Raycast(a2, a3)
+    end
+
+    local v2 = {
+        Instance = v1.Instance,
+        Position = v1.Position,
+        Normal = v1.Normal,
+        Distance = v1.Distance,
+        Material = v1.Material,
+        Falloff = self.Falloff,
+    }
+    table.insert(self.Hits, v2)
+
+    local Exit = self:GetExit(v1, a3.Unit)
+
+    if not Exit then
+        return
+    end
+
+    math.max(self.Falloff, 0)
+    self:BulletFalloff(v1.Instance, (v1.Position - Exit.Position).Magnitude)
+
+    v2.ExitFalloff = self.Falloff
+
+    if self.Falloff <= 0 then
+        return
+    end
+
+    v2.ExitPosition = Exit.Position
+    v2.ExitNormal = Exit.Normal
+
+    table.insert(self.ExcludeList, v1.Instance)
+
+    return self:Raycast(v1.Position, a3 - a3.Unit * v1.Distance)
+end
+
+function u1.GetExit(a1, a2, a3) -- Line: 351; types: a1: table, a2: userdata
+    local Magnitude = a2.Instance.Size.Magnitude
+    local v1 = RaycastParams.new()
+    v1.FilterType = Enum.RaycastFilterType.Include
+    v1.FilterDescendantsInstances = {a2.Instance}
+    local v2 = workspace:Raycast(a2.Position + a3 * Magnitude, -a3 * Magnitude, v1)
+
+    if not v2 then
+        return
+    end
+
+    return v2
+end
+
+local u59 = {
+    [Enum.Material.DiamondPlate] = 0.35,
+    [Enum.Material.CorrodedMetal] = 0.75,
+    [Enum.Material.Metal] = 0.75,
+    [Enum.Material.Concrete] = 0.75,
+    [Enum.Material.Brick] = 0.75,
+    [Enum.Material.Wood] = 2.25,
+    [Enum.Material.WoodPlanks] = 2.25,
+}
+local u74 = {Grate = 2.25, Glass = 0, Cardboard = 0}
+
+function u1:BulletFalloff(a2, a3)
+    -- Line: 387
+    -- upvalues: u15 (val), u74 (val), u59 (val)
+    -- types: self: table, a2: userdata, a3: number
+    if u15[a2.Name] or a2:HasTag("Smoke") then
+        return
+    end
+
+    if a2.Name == "nowallbang" then
+        self.Falloff = 0
+        return
+    end
+
+    local v1 = u74[a2.Name] or u59[a2.Material] or 0.75
+
+    if v1 == 0 then
+        return
+    end
+
+    local v2 = a3 / v1 / self.PenetrationPower
+
+    if math.isnan(v2) then
+        return
+    end
+
+    self.Falloff = self.Falloff - v2
+end
+
+function u1.IsBlacklisted(a1, a2) -- Line: 405; upvalues: u15 (val); types: a1: table, a2: userdata
+    if a2:IsA("BasePart")
+        and not u15[a2.Name]
+        and not a2:HasTag("Smoke")
+        and a2.Transparency == 1 then
+        return true
+    end
+
+    return false
+end
+
+return u0
+-- Script Path: game:GetService("ReplicatedStorage").Modules.BulletCast.Objects.BreakableMetal
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Modules.BulletCast.Objects.BreakableMetal
+-- Decompile time: 0.30 ms
+
+return {
+    BulletHoles = false,
+    Check = function(a1) -- Line: 5; types: a1: userdata
+        if not a1:IsDescendantOf(workspace.Map.Regen.Props) and a1.Transparency ~= 0 then
+            return
+        end
+
+        return a1.Name == "BreakableMetal"
+    end,
+}
+-- Script Path: game:GetService("ReplicatedStorage").Modules.BulletCast.Objects.Door
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Modules.BulletCast.Objects.Door
+-- Decompile time: 0.22 ms
+
+return {
+    BulletHoles = true,
+    Check = function(a1) -- Line: 5; types: a1: userdata
+        return a1.Parent and a1.Parent.Name == "Door"
+    end,
+}
+-- Script Path: game:GetService("ReplicatedStorage").Modules.BulletCast.Objects.Glass
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Modules.BulletCast.Objects.Glass
+-- Decompile time: 0.26 ms
+
+return {
+    BulletHoles = false,
+    Check = function(a1) -- Line: 5; types: a1: userdata
+        if not workspace.Map.Regen:FindFirstChild("Glasses") then
+            return
+        end
+
+        return a1:IsDescendantOf(workspace.Map.Regen.Glasses)
+    end,
+}
+-- Script Path: game:GetService("ReplicatedStorage").Modules.BulletCast.Objects.Prop
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Modules.BulletCast.Objects.Prop
+-- Decompile time: 0.43 ms
+
+return {
+    BulletHoles = false,
+    Check = function(a1) -- Line: 5; types: a1: userdata
+        if a1:IsA("BasePart") and a1.Transparency == 0 then
+            if a1.Name ~= "Vent" and a1.Name ~= "BreakableMetal" then
+                local Map = workspace:FindFirstChild("Map")
+                local Regen = Map and Map:FindFirstChild("Regen")
+                local v1 = Regen and Regen:FindFirstChild("Props")
+                local v2 = false
+
+                if v1 ~= nil then
+                    v2 = a1:IsDescendantOf(v1)
+                end
+
+                return v2
+            end
+
+            return false
+        end
+
+        return false
+    end,
+}
+-- Script Path: game:GetService("ReplicatedStorage").Modules.BulletCast.Objects.Vent
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Modules.BulletCast.Objects.Vent
+-- Decompile time: 0.30 ms
+
+return {
+    BulletHoles = false,
+    Check = function(a1) -- Line: 5; types: a1: userdata
+        if not a1:IsDescendantOf(workspace.Map.Regen.Props) and a1.Transparency ~= 0 then
+            return
+        end
+
+        return a1.Name == "Vent"
+    end,
+}
+-- Script Path: game:GetService("ReplicatedStorage").Modules.DamagePrediction
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Modules.DamagePrediction
+-- Decompile time: 5.42 ms
+
+local u0 = {
+    LFoot = "LeftLowerLeg",
+    RFoot = "RightLowerLeg",
+    LHand = "LeftHand",
+    RHand = "RightHand",
+    TorsoBox = "UpperTorso",
+    Neck = "Head",
+}
+local u1 = {}
+local u2 = {}
+u2.__index = u2
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+game:GetService("Players")
+
+local u15 = require("@game/ReplicatedStorage/Packages/Trove")
+local u18 = require("@game/ReplicatedStorage/Packages/Promise")
+
+require("@game/ReplicatedStorage/Packages/Signal")
+
+local u24 = require("@game/ReplicatedStorage/Controllers/SettingsController")
+local Folder = Instance.new("Folder")
+Folder.Name = "DeathFolder"
+Folder.Parent = ReplicatedStorage
+local u29 = {}
+local gametype = ReplicatedStorage:WaitForChild("gametype")
+local Warmup = ReplicatedStorage:WaitForChild("Warmup")
+
+local function getAttachment0(a1, a2) -- Line: 50
+    local v1
+    local _next = next
+    local Children, Children_2 = a2:GetChildren()
+
+    for k, v in _next, Children, Children_2 do
+        v1 = v:FindFirstChild(a1)
+
+        if v1 then
+            return v1
+        end
+    end
+end
+
+u1.ActivePredictions = {}
+
+function u1.new(a1, a2, a3)
+    -- Line: 63
+    -- upvalues: u1 (val), u2 (val), u15 (val)
+    -- types: a1: userdata, a2: userdata, a3: userdata
+    if u1.ActivePredictions[a2] then
+        return u1.ActivePredictions[a2]
+    end
+
+    local u12 = setmetatable(
+        {},
+        u2
+    )
+    u12.Trove = u15.new()
+    u12.Player = a3
+    u12.Character = a2
+    u12.Humanoid = a1
+    u12.PredictedDamage = 0
+    u12.RagdollTrove = nil
+
+    u12.Trove:Once(
+        a3.CharacterRemoving,
+        function(a1) -- Line: 79; upvalues: u12 (val)
+            u12:Destroy()
+        end
+    )
+
+    u12.Trove:Once(
+        u12.Humanoid.Died,
+        function() -- Line: 82; upvalues: u12 (val)
+            u12:Destroy()
+        end
+    )
+
+    u1.ActivePredictions[a2] = u12
+
+    return u12
+end
+
+function u1.DoesRagdollExist(a1, a2) -- Line: 90; upvalues: u29 (val); types: a1: userdata, a2: userdata
+    local Debris = workspace:FindFirstChild("Debris")
+
+    if not Debris then
+        return
+    end
+
+    local v1 = Debris:FindFirstChild(a1.Name)
+    local v2 = false
+
+    if v1 ~= nil then
+        v2 = u29[v1] == a2
+    end
+
+    return v2
+end
+
+function u1.Ragdoll(a1, a2, a3, a4)
+    -- Line: 98
+    -- upvalues: u24 (val), u15 (val), u0 (val), u29 (val), Warmup (val), gametype (val)
+    -- types: a3: boolean?, a4: table?
+    local Children_11, Children_12, Name_2, _next, v1, v2, v3, v4
+
+    if not u24:GetState({"Graphics", "Ragdolls"}) then
+        if a3 then
+            for i9, i10 in a2:GetChildren() do
+                if not i10:IsA("BasePart") then
+                    if i10:IsA("Accoutrement") then
+                        i10:Destroy()
+                    end
+                elseif i10.Name ~= "Head" or i10:IsA("Accoutrement") then
+                    i10:Destroy()
+                end
+            end
+        end
+
+        return
+    end
+
+    local Debris = workspace:FindFirstChild("Debris")
+
+    if not Debris then
+        return
+    end
+
+    local v5 = Debris:FindFirstChild(a1.Name)
+
+    if v5 then
+        v5:Destroy()
+    end
+
+    local UpperTorso = a2:FindFirstChild("UpperTorso")
+
+    if not UpperTorso then
+        return
+    end
+
+    local u438 = u15.new()
+    local u443 = u438:Add((a1.Ragdoll:Clone()))
+
+    u438:Connect(
+        u443:GetPropertyChangedSignal("Parent"),
+        function() -- Line: 125; upvalues: u443 (val), u438 (val)
+            if u443.Parent == nil then
+                u438:Clean()
+            end
+        end
+    )
+
+    u443.Humanoid2:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+    u443:MoveTo(UpperTorso.CFrame.p)
+
+    local v6, v7, v8 = a2, a3, a4
+
+    for i, j in u443:GetChildren() do
+        if j:IsA("Accessory") and j:FindFirstChild("Handle") then
+            j.Handle.Anchored = false
+            j.Handle.CollisionGroup = "RagdollParts"
+            j.Handle.CanCollide = false
+            j.Handle.Velocity = Vector3.new()
+
+            if not j:FindFirstChild("Handle") or not j.Handle:FindFirstChild("AccessoryWeld") then
+                j.Handle.CFrame = u443.Head.CFrame
+            else
+                v5 = j.Handle:FindFirstChildOfClass("Attachment")
+
+                if not v5 then
+                    j.Handle.AccessoryWeld.Part1 = u443.Head
+                else
+                    Name_2 = v5.Name
+                    _next = next
+                    Children_11, Children_12 = u443:GetChildren()
+
+                    for k, v in _next, Children_11, Children_12 do
+                        v3 = v:FindFirstChild(Name_2)
+
+                        if v3 then
+                            v1 = v3
+
+                            if v1 then
+                                j.Handle.AccessoryWeld.Part1 = v1.Parent
+                            end
+
+                            if j:IsA("BasePart") then
+                                j.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                                j.Anchored = false
+                                j.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+                                j.CollisionGroup = "RagdollParts"
+
+                                if v6 and v6:FindFirstChild(j.Name) then
+                                    j.CFrame = v6[j.Name].CFrame
+                                    j.AssemblyLinearVelocity = v6[j.Name].AssemblyLinearVelocity
+                                        * 1.25
+                                end
+                            end
+
+                            if j:IsA("Accessory") and j:FindFirstChild("Handle") then
+                                j.Handle.Anchored = false
+                            end
+
+                            break
+                        end
+                    end
+
+                    v1 = nil
+
+                    if v1 then
+                        j.Handle.AccessoryWeld.Part1 = v1.Parent
+                    end
+                end
+            end
+        end
+
+        if j:IsA("BasePart") then
+            j.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+            j.Anchored = false
+            j.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+            j.CollisionGroup = "RagdollParts"
+
+            if v6 and v6:FindFirstChild(j.Name) then
+                j.CFrame = v6[j.Name].CFrame
+                j.AssemblyLinearVelocity = v6[j.Name].AssemblyLinearVelocity * 1.25
+            end
+        end
+
+        if j:IsA("Accessory") and j:FindFirstChild("Handle") then
+            j.Handle.Anchored = false
+        end
+    end
+
+    u443:SetAttribute("RagDoll")
+
+    local Children_7 = u443.Hitboxes:GetChildren()
+    local v9 = #Children_7
+
+    for k2 = 1, v9 do
+        if Children_7[k2]:IsA("BasePart") then
+            Children_7[k2].CollisionGroup = "Debris"
+        end
+    end
+
+    local v10 = nil
+    local v11 = nil
+
+    for n, m in u0, v10, v11 do
+        v4 = u443.Hitboxes:FindFirstChild(n)
+        v2 = u443:FindFirstChild(m)
+
+        if v4 and v2 then
+            v4.CFrame = v2.CFrame
+        end
+    end
+
+    u443.Humanoid2.Sit = true
+    u443.Name = v6.Name
+    u29[u443] = v6
+
+    u438:Add(function() -- Line: 196; upvalues: u29 (upval), u443 (val)
+        u29[u443] = nil
+    end)
+
+    u443.Parent = Debris
+
+    if v8 then
+        local v12
+        v10 = nil
+        v11 = nil
+
+        for i5, i6 in v8, v10, v11 do
+            v12 = u443:FindFirstChild(if i5 ~= "HeadHB" then i5 else "Head")
+
+            if v12 and v12:IsA("BasePart") then
+                if not i6.Offset then
+                    v12:ApplyImpulse(i6.Velocity)
+                else
+                    v12:ApplyImpulseAtPosition(i6.Velocity, v12.Position - i6.Offset)
+                end
+
+                v12:ApplyImpulse(i6.Velocity)
+            end
+        end
+    end
+
+    if Warmup.Value then
+        u438:Add(
+            (task.delay(
+                5,
+                function() -- Line: 230; upvalues: u438 (val)
+                    u438:Clean()
+                end
+            ))
+        )
+    elseif gametype.Value ~= "deathmatch" then
+        u438:Add(
+            (task.delay(
+                5,
+                function() -- Line: 234; upvalues: u443 (val)
+                    repeat
+                        task.wait(1)
+                    until u443.UpperTorso.AssemblyLinearVelocity.Magnitude <= 0.1
+
+                    local Children = u443:GetChildren()
+                    local v1 = #Children
+
+                    for i = 1, v1 do
+                        if Children[i]:IsA("BasePart") then
+                            Children[i].Anchored = true
+                        end
+                    end
+                end
+            ))
+        )
+    else
+        u438:Add(
+            (task.delay(
+                5,
+                function() -- Line: 230; upvalues: u438 (val)
+                    u438:Clean()
+                end
+            ))
+        )
+    end
+
+    if v7 then
+        for i7, i8 in v6:GetChildren() do
+            if not i8:IsA("BasePart") then
+                if i8:IsA("Accoutrement") then
+                    i8:Destroy()
+                end
+            elseif i8.Name ~= "Head" or i8:IsA("Accoutrement") then
+                i8:Destroy()
+            end
+        end
+    end
+
+    return u438
+end
+
+function u2.PredictDamage(a1, a2, a3)
+    -- Line: 262
+    -- upvalues: u18 (val), Folder (val), u1 (val)
+    -- types: a1: table, a2: number, a3: table?
+    local u6 = math.floor(a2)
+    local v1 = u18.new(function(a1_2, a2)
+        -- Line: 265
+        -- upvalues: a1 (val), u6 (ref), Folder (upval), u1 (upval), a3 (val)
+        a1.PredictedDamage = a1.PredictedDamage + u6
+
+        if a1.Character.Parent ~= Folder
+            and 0 < a1.Humanoid.Health
+            and a1.Humanoid.Health - a1.PredictedDamage <= 0 then
+            if a1.RagdollTrove then
+                a1.RagdollTrove:Clean()
+            end
+
+            a1.RagdollTrove = u1.Ragdoll(a1.Player, a1.Character, false, a3)
+            a1.CharacterParent = a1.Character.Parent
+            a1.Character.Parent = Folder
+        end
+
+        task.wait(0.5)
+        a2()
+    end)
+
+    a1.Trove:AddPromise(
+        (v1:finally(function() -- Line: 283; upvalues: a1 (val), u6 (ref), Folder (upval)
+            a1.PredictedDamage = a1.PredictedDamage - u6
+
+            if a1.Character.Parent == Folder
+                and 0 < a1.Humanoid.Health
+                and 0 < a1.Humanoid.Health - a1.PredictedDamage then
+                if a1.RagdollTrove then
+                    a1.RagdollTrove:Clean()
+
+                    a1.RagdollTrove = nil
+                end
+
+                a1.Character.Parent = a1.CharacterParent
+            end
+        end))
+    )
+
+    return v1
+end
+
+function u2:Destroy() -- Line: 301; upvalues: u1 (val)
+    u1.ActivePredictions[self.Character] = nil
+    self.Trove:Clean()
+end
+
+return u1
+-- Script Path: game:GetService("ReplicatedStorage").Modules.DamagePrediction.Cam
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Modules.DamagePrediction.Cam
+-- Decompile time: 1.93 ms
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+
+repeat
+    wait()
+until workspace.CurrentCamera and Players.LocalPlayer
+
+local Humanoid = Players.LocalPlayer.Character:WaitForChild("Humanoid")
+local u27 = nil
+local u38 = nil
+local u29 = false
+
+if Humanoid then
+    u38 = Players:GetPlayerByUserId((Humanoid:GetAttribute("creator_UserId")) or 0)
+end
+
+local CurrentCamera = workspace.CurrentCamera
+local mecameramyboy = (Players.LocalPlayer:WaitForChild("PlayerGui")):WaitForChild("mecameramyboy")
+local u51 = false
+local u52 = false
+CurrentCamera.CameraType = Enum.CameraType.Custom
+CurrentCamera.CameraSubject = mecameramyboy
+cframenew = CFrame.new
+raynew = Ray.new
+tweeninfonew = TweenInfo.new
+
+RunService.RenderStepped:connect(function()
+    -- Line: 24
+    -- upvalues: Humanoid (val), u27 (ref), Players (val), u29 (ref), u38 (ref), u51 (ref), mecameramyboy (val)
+    -- upvalues: u52 (ref), CurrentCamera (val)
+    local v1
+    local v2 = 0
+
+    if Humanoid and Humanoid.Parent and Humanoid.Parent:FindFirstChild("Head") then
+        u27 = Humanoid.Parent.Head
+    end
+
+    if workspace
+        and workspace:FindFirstChild("Debris")
+        and workspace.Debris:FindFirstChild(Players.LocalPlayer.Name)
+        and workspace.Debris[Players.LocalPlayer.Name]:FindFirstChild("Head") then
+        u27 = workspace.Debris[Players.LocalPlayer.Name].Head
+    end
+
+    if u29 == true and u38 and u38.Name then
+        if u38
+            and workspace
+            and workspace:FindFirstChild("Debris")
+            and workspace.Debris:FindFirstChild(u38.Name)
+            and (workspace.Debris:FindFirstChild(u38.Name)):FindFirstChild("Head") then
+            u27 = workspace.Debris[u38.Name].Head
+        end
+
+        if workspace:FindFirstChild(u38.Name) and workspace[u38.Name]:FindFirstChild("Head") then
+            u27 = workspace[u38.Name].Head
+        end
+    end
+
+    if u27 then
+        if u51 == false then
+            u51 = true
+            mecameramyboy.CFrame = u27.CFrame
+        elseif u52 == false then
+            v2 = (u27.Position - CurrentCamera.CoordinateFrame.p).magnitude / 200
+
+            if not (v2 > 0.1) then
+                mecameramyboy.CFrame = u27.CFrame
+            else
+                v1 = tweeninfonew(v2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+                ;(game:GetService("TweenService")):Create(
+                    mecameramyboy,
+                    v1,
+                    {CFrame = u27.CFrame}
+                ):Play()
+
+                u52 = true
+                delay(
+                    v2,
+                    function() -- Line: 55; upvalues: u52 (upval)
+                        u52 = false
+                    end
+                )
+            end
+        end
+    end
+
+    v1 = raynew(mecameramyboy.CFrame.p, CurrentCamera.CFrame.p - mecameramyboy.CFrame.p)
+    local v3, v4 = workspace:FindPartOnRayWithWhitelist(
+        v1,
+        {workspace.Map.Geometry}
+    )
+
+    if v3 and v4 and v2 <= 0.1 then
+        CurrentCamera.CFrame = cframenew(v4, mecameramyboy.Position)
+    end
+end)
+
+wait(1.5)
+
+if ReplicatedStorage.gametype.Value ~= "competitive" then
+    u29 = true
+end
+-- Script Path: game:GetService("ReplicatedStorage").Modules.Grenade
+-- Took 0.01s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Modules.Grenade
+-- Decompile time: 11.80 ms
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+game:GetService("Players")
+
+local v1 = {}
+Sound = require(ReplicatedStorage.Modules.Sound)
+
+function getsin(a1, a2) -- Line: 8
+    return (math.sin((math.acos((a1:Dot(a2))))))
+end
+
+function lerp(a1, a2, a3, a4) -- Line: 14
+    return a1 + (a2 - a1) * (1 - math.exp(-a3 * a4))
+end
+
+function createTriangle(a1, a2, a3, a4, a5) -- Line: 18
+    local v1 = 0.15
+    local v2 = {
+        {longest = a3 - a2, other = a1 - a2, position = a2},
+        {longest = a1 - a3, other = a2 - a3, position = a3},
+        {longest = a2 - a1, other = a3 - a1, position = a1},
+    }
+
+    table.sort(
+        v2,
+        function(a1, a2) -- Line: 25
+            return a2.longest.magnitude < a1.longest.magnitude
+        end
+    )
+
+    local v3 = v2[1]
+    v2 = math.acos((v3.longest.unit:Dot(v3.other.unit)))
+    local v4 = Vector2.new(v3.other.magnitude * math.cos(v2), v3.other.magnitude * math.sin(v2))
+    v2 = Vector2.new(v3.longest.magnitude - v4.x, v4.y)
+    local v5 = v3.position + v3.other * 0.5
+    local v6 = v3.position + v3.longest + (v3.other - v3.longest) * 0.5
+    local unit_3 = v3.longest:Cross(v3.other).unit
+    local unit_4 = unit_3:Cross(v3.longest).unit
+    local unit_5 = v3.longest.unit
+    v3 = CFrame.new(v5.x, v5.y, v5.z, -unit_3.x, unit_4.x, unit_5.x, -unit_3.y, unit_4.y, unit_5.y, -unit_3.z, unit_4.z, unit_5.z)
+    v5 = CFrame.new(v6.x, v6.y, v6.z, unit_3.x, unit_4.x, -unit_5.x, unit_3.y, unit_4.y, -unit_5.y, unit_3.z, unit_4.z, -unit_5.z)
+    local v7 = a4:Clone()
+    local v8 = a4:Clone()
+    v7.Size = Vector3.new(v1, v4.y, v4.x)
+    v8.Size = Vector3.new(v1, v2.y, v2.x)
+    v7.CFrame = v3
+    v8.CFrame = v5
+    v7.Anchored = false
+    v8.Anchored = false
+
+    return {v7, v8}
+end
+
+function getThinAxis(a1) -- Line: 64
+    local v1 = {a1.Size.X, a1.Size.Y, a1.Size.Z}
+    local v2 = math.min(v1[1], v1[2], v1[3])
+    local v3 = nil
+
+    if v2 == v1[1] then
+        v3 = 1
+    end
+
+    if v2 == v1[2] then
+        v3 = 2
+    end
+
+    if v2 == v1[3] then
+        v3 = 3
+    end
+
+    return v3, v2
+end
+
+function getPoints(a1) -- Line: 76
+    local v1 = getThinAxis(a1)
+    local v2 = a1.Size.X / 2
+    local v3 = a1.Size.Y / 2
+    local v4 = a1.Size.Z / 2
+    local v5 = CFrame.new(0, v3, 0)
+    local v6 = CFrame.new(0, -v3, 0)
+    v3 = CFrame.new(-v2, 0, 0)
+    local v7 = CFrame.new(v2, 0, 0)
+    v2 = CFrame.new(0, 0, -v4)
+    local v8 = CFrame.new(0, 0, v4)
+
+    if v1 == 1 then
+        v4 = {
+            a1.CFrame * v5 * v2,
+            a1.CFrame * v6 * v2,
+            a1.CFrame * v6 * v8,
+            a1.CFrame * v5 * v8,
+        }
+
+        if a1:IsA("WedgePart") then
+            table.remove(v4, 1)
+        end
+
+        return v4
+    end
+
+    if v1 == 2 then
+        return {
+            a1.CFrame * v2 * v7,
+            a1.CFrame * v8 * v7,
+            a1.CFrame * v8 * v3,
+            a1.CFrame * v2 * v3,
+        }
+    end
+
+    if v1 == 3 then
+        return {
+            a1.CFrame * v5 * v7,
+            a1.CFrame * v6 * v7,
+            a1.CFrame * v6 * v3,
+            a1.CFrame * v5 * v3,
+        }
+    end
+end
+
+function getShatterPoint(a1, a2) -- Line: 127
+    local function shouldReverseDirection(a1_2, a2_2) -- Line: 128; upvalues: a2 (val), a1 (val)
+        local v1 = a1_2 * -1
+        local Position = (CFrame.new(a2, a2 + a1_2)).Position
+        local Position_2 = (CFrame.new(a2, a2 + v1)).Position
+        v1 = Position - a1.CFrame.p
+        local v2 = Position_2 - a1.CFrame.p
+
+        if v1.X ^ 2 + v1.Y ^ 2 + v1.Z ^ 2
+            < v2.X ^ 2 + v2.Y ^ 2 + v2.Z ^ 2 then
+            return false
+        end
+
+        return true
+    end
+
+    local v1, v2 = getThinAxis(a1)
+    local rightVector = nil
+
+    if v1 == 1 then
+        rightVector = a1.CFrame.rightVector
+    end
+
+    if v1 == 2 then
+        rightVector = a1.CFrame.upVector
+    end
+
+    if v1 == 3 then
+        rightVector = a1.CFrame.lookVector
+    end
+
+    if shouldReverseDirection(rightVector, v2) then
+        rightVector = rightVector * -1
+    end
+
+    return ((CFrame.new(a2, a2 + rightVector)) * CFrame.new(0, 0, -v2 / 2)).p, rightVector
+end
+
+function shatter(a1, a2, a3) -- Line: 164
+    local v1, v2, v3, v4
+    local CFrame_2 = a1.CFrame
+    local v5 = math.min(a1.Size.X, a1.Size.Y, a1.Size.Z)
+    local v6 = nil
+
+    if v5 == a1.Size.X then
+        v6 = "x"
+    elseif v5 == a1.Size.Y then
+        v6 = "y"
+    elseif v5 == a1.Size.Z then
+        v6 = "z"
+    end
+
+    if v6 == "x" then
+        a1.Size = Vector3.new(0.05, a1.Size.Y, a1.Size.Z)
+    elseif v6 == "y" then
+        a1.Size = Vector3.new(a1.Size.X, 0.05, a1.Size.Z)
+    elseif v6 == "z" then
+        a1.Size = Vector3.new(a1.Size.X, a1.Size.Y, 0.05)
+    end
+
+    a1.CFrame = CFrame_2
+    v6 = getPoints(a1)
+    local v7 = getShatterPoint(a1, a2)
+    local WedgePart = Instance.new("WedgePart")
+    WedgePart.Transparency = a1.Transparency
+    WedgePart.TopSurface = Enum.SurfaceType.Smooth
+    WedgePart.BottomSurface = Enum.SurfaceType.Smooth
+    WedgePart.BrickColor = a1.BrickColor
+    v5 = Instance.new("BoolValue")
+    v5.Name = "canShatter"
+    v5.Parent = WedgePart
+    _, v4 = getThinAxis(a1)
+
+    if #v6 ~= 4 then
+        v1 = {{v6[1], v6[2], v7}, {v6[2], v6[3], v7}, {v6[3], v6[1], v7}}
+    else
+        v1 = {
+            {v6[1], v6[2], v7},
+            {v6[2], v6[3], v7},
+            {v6[3], v6[4], v7},
+            {v6[4], v6[1], v7},
+        }
+    end
+
+    v7 = {}
+    v1 = #v1
+
+    for i = 1, v1 do
+        table.insert(v7, (createTriangle(v3[i][1].p, v3[i][2].p, v3[i][3], WedgePart, v4)))
+    end
+
+    local Ray_Ignore = workspace.Ray_Ignore
+    v1 = #v7
+    local v8 = a1
+
+    for j = 1, v1 do
+        v2 = #v7[j]
+
+        for k = 1, v2 do
+            local u163 = v7[j][k]
+            u163.Parent = Ray_Ignore
+            u163.CollisionGroupId = 4
+            u163.Transparency = v8.Transparency
+            u163.Reflectance = v8.Reflectance
+            u163.Material = Enum.Material.Glass
+            u163.CanCollide = true
+
+            delay(
+                1,
+                function() -- Line: 238; upvalues: u163 (val)
+                    u163:Destroy()
+                end
+            )
+        end
+    end
+
+    v8:Destroy()
+end
+
+local function MakeVisibleRay(a1, a2, a3) -- Line: 247
+    local v1 = a1.Origin + a1.Direction / 2
+    local Part = Instance.new("Part")
+    Part.Parent = workspace.Debris
+    Part.Anchored = true
+    Part.CFrame = CFrame.new(v1, a1.Origin)
+    Part.Size = Vector3.new(2, 2, a1.Direction.magnitude)
+    Part.Material = a3
+    Part.BrickColor = BrickColor.new(a2)
+end
+
+v1["🙄"] = function(a1) -- Line: 261; upvalues: ReplicatedStorage (val), RunService (val)
+    local v1 = a1[1]
+    local u91 = a1[2]
+    local u218 = a1[3]
+    local u331 = a1[4]
+    local u198 = a1[5]
+    local u57 = a1[6]
+
+    if u198 then
+        if not u57 then
+            u218:Destroy()
+            return
+        else
+            u218 = u218:clone()
+            local Children = u218:GetChildren()
+            local v2 = #Children
+
+            for i = 1, v2 do
+                if Children[i]:IsA("Script") or Children[i]:IsA("LocalScript") then
+                    Children[i]:Destroy()
+                elseif Children[i]:IsA("BasePart") then
+                    Children[i].Transparency = 0
+                end
+            end
+
+            u218.Parent = u57
+        end
+    end
+
+    local Vector3Value = Instance.new("Vector3Value")
+    Vector3Value.Parent = u218
+    Vector3Value.Name = "Velocity2"
+    u218.CFrame = v1 * CFrame.Angles(0, -1.5707963267948966, 0)
+    local u81 = nil
+    local u82 = nil
+    local u84 = Vector3.new()
+    local p = v1.p
+    local u86 = Vector3.new(0, 1, 0)
+    local unit = u91.unit
+    local u93 = 0
+    local Map = workspace:FindFirstChild("Map")
+    local Geometry = Map and Map:FindFirstChild("Geometry")
+    local Regen = Map and Map:FindFirstChild("Regen")
+    local Clips = Map and Map:FindFirstChild("Clips")
+    local u116 = {}
+    u116[1] = workspace.Terrain
+
+    if Geometry then
+        table.insert(u116, Geometry)
+    end
+
+    if Regen then
+        table.insert(u116, Regen)
+    end
+
+    if u218:FindFirstChild("Smoke") then
+        for j, k in workspace.Ray_Ignore.Fires:GetChildren() do
+            if k:GetAttribute("Enabled") then
+                table.insert(u116, k)
+            end
+        end
+    end
+
+    local v3 = Clips and Clips:FindFirstChild("GrenadeClips")
+
+    if v3 then
+        table.insert(u116, v3)
+    end
+
+    if not u198 then
+        a1[5] = true
+        a1[6] = u218
+
+        ReplicatedStorage.Events.ThrowGrenade:FireAllClients(a1)
+
+        u218.Transparency = 1
+    end
+
+    local u227 = nil
+    local u229 = tick()
+    u227 = (RunService.Stepped:connect(function()
+        -- Line: 341
+        -- upvalues: u229 (ref), Vector3Value (val), u91 (ref), u218 (ref), u227 (ref), u198 (val), u57 (val), p (ref)
+        -- upvalues: u116 (val), u84 (ref), u81 (ref), u82 (ref), u86 (ref), u331 (val), unit (val)
+        -- upvalues: ReplicatedStorage (upval), u93 (ref), RunService (upval)
+        if not (0.016666666666666666 <= tick() - u229) then
+            return
+        end
+
+        if u229 then
+            u229 = u229 + 0.016666666666666666
+        end
+
+        Vector3Value.Value = u91
+
+        if u218 and u218:IsDescendantOf(workspace) and u218:FindFirstChild("Stopped") == nil then
+            if u198 and u57 and u57:FindFirstChild("Stopped") then
+                u227:Disconnect()
+                return
+            end
+
+            local Map = workspace:FindFirstChild("Map")
+            local Geometry = Map and Map:FindFirstChild("Geometry")
+
+            if u218 then
+                local v1 = u218
+
+                if v1:IsDescendantOf(workspace) and Geometry then
+                    local v2, v3, v4, v5, v6, v7
+                    v1 = false
+                    _, v7 = workspace:FindPartOnRayWithWhitelist(Ray.new(p, (Vector3.new(0, 0.25, 0))), u116)
+                    v7 = v7 - Vector3.new(0, 0.0010000000474974513, 0)
+                    local v8 = (u91 + u84) * 0.016666666666666666
+                    local v9 = u218
+                        and (u218.Size.X + u218.Size.Y + u218.Size.Z) / 3
+                            / 1.8
+                        or 1
+                    local v10, v11, v12 = workspace:FindPartOnRayWithWhitelist(Ray.new(v7, v8 - Vector3.new(0, 0.25099998712539673, 0)), u116)
+                    u81 = v10
+                    u82 = v11
+                    u86 = v12
+
+                    if not u81 then
+                        u86 = Vector3.new(0, 1, 0)
+                    end
+
+                    v10 = nil
+                    v12 = Vector3.new(0, 1, 0)
+                    local v13 = u91.Y + u84.Y
+
+                    if v13 < 0 then
+                        v13, v2, v3 = workspace:FindPartOnRayWithWhitelist(Ray.new(v7, Vector3.new(0, 1, 0) * (u91.Y + u84.Y) * 0.016666666666666666 - Vector3.new(0, 0.25099998712539673, 0)), u116)
+                        v10 = v13
+
+                        if 0.5 < v3.Y and u218:FindFirstChild("Fire") then
+                            local Folder = Instance.new("Folder")
+                            Folder.Name = "Stopped"
+                            Folder.Parent = u218
+
+                            return
+                        end
+                    end
+
+                    if not v10 then
+                        v12 = Vector3.new(0, 1, 0)
+                    end
+
+                    v11 = (CFrame.new(Vector3.new(), v12))
+                        * CFrame.Angles(-1.5707963267948966, 0, 0)
+                    local lookVector = v11.lookVector
+                    local unit_2 = Vector3.new(lookVector.X, 0, lookVector.Z).unit
+
+                    if v10 and 0 < lookVector.magnitude and 0 < unit_2.magnitude then
+                        v2 = getsin(lookVector, unit_2)
+
+                        if v2 <= 0 then
+                            lookVector = (v11 * CFrame.Angles(0, 1.5707963267948966, 0)).lookVector
+
+                            if 0 < lookVector.Y then
+                                lookVector = (v11 * CFrame.Angles(0, -1.5707963267948966, 0)).lookVector
+                            end
+
+                            local unit_3 = Vector3.new(lookVector.X, 0, lookVector.Z).unit
+                            v2 = getsin(lookVector, unit_3)
+                        end
+
+                        if 0 < (math.abs(v2)) then
+                            u84 = u84
+                                + 2 * lookVector * u331.magnitude * v2 * 0.016666666666666666 / 3
+                        end
+                    end
+
+                    v13 = Vector3.new(0, 1, 0) * v9
+                    v2 = nil
+                    v3 = nil
+                    local v14 = nil
+
+                    if u218 then
+                        v4, v5, v6 = u218.CFrame:toEulerAnglesXYZ()
+                        v2 = v4
+                        v3 = v5
+                        v14 = v6
+                    end
+
+                    p = u82
+                    v12 = (v8.X ^ 2 + v8.Z ^ 2) ^ 0.5 / (v9 * 0.016666666666666666)
+                        * 0.016666666666666666
+                    v11 = Vector3.new()
+
+                    if 0 < v8.unit.magnitude then
+                        local unit_4 = v8.unit
+                        v11 = (CFrame.new(Vector3.new(), unit)):vectorToObjectSpace(unit_4)
+                    end
+
+                    if u218 then
+                        v8 = (CFrame.new(p + v13)) * CFrame.Angles(v2, v3, v14)
+                            * CFrame.Angles(v11.X * v12, 0, -v11.Z * v12)
+
+                        if not u198 then
+                            u218.CFrame = v8
+                        else
+                            v4, v5, v6 = v8:ToEulerAnglesXYZ()
+                            ;(game:GetService("TweenService")):Create(
+                                u218,
+                                TweenInfo.new(0.03333333333333333, Enum.EasingStyle.Linear, Enum.EasingDirection.In),
+                                {
+                                    CFrame = (CFrame.new(2 * v8.p - u218.CFrame.p))
+                                        * CFrame.Angles(v4, v5, v6),
+                                }
+                            ):Play()
+                        end
+                    end
+
+                    if u81 then
+                        local Regen = Map:FindFirstChild("Regen")
+                        v3 = Regen and Regen:FindFirstChild("Glasses")
+
+                        if v3 and u81:IsDescendantOf(v3) then
+                            if game:GetService("RunService"):IsServer() then
+                                Sound.playsound(ReplicatedStorage.Sounds.Glass, u81.Parent, nil, 0.3, nil, nil, nil, nil, 200)
+                            end
+
+                            shatter(u81, p, CFrame.new(-7, 19, 40))
+
+                            v1 = true
+                        end
+
+                        if u81:IsDescendantOf(workspace.Ray_Ignore.Fires)
+                            and u218:FindFirstChild("Stopped") == nil
+                            and u218.creator.NameTag.Value == "Smoke Grenade" then
+                            local Folder_2 = Instance.new("Folder")
+                            Folder_2.Name = "Stopped"
+                            v3 = Instance.new("Folder")
+                            v3.Name = "Fast"
+                            v3.Parent = Folder_2
+                            Folder_2.Parent = u218
+                        end
+
+                        if 0 < u91.unit.magnitude and not v1 then
+                            if u218 and u218:FindFirstChild("Bounced") == nil then
+                                v2 = RaycastParams.new()
+                                v2.FilterDescendantsInstances = u116
+                                v2.FilterType = Enum.RaycastFilterType.Include
+                                v2.IgnoreWater = false
+                                local Instance_2 = workspace:Raycast(p + v13, Vector3.new(-0, -0.5019999742507935, -0), v2)
+
+                                if Instance_2 then
+                                    Instance_2 = Instance_2.Instance
+                                end
+
+                                if Instance_2 then
+                                    v2 = math.abs((u91.unit:Dot((Vector3.new(0, -1, 0)))))
+
+                                    if v2 >= 0.5 then
+                                        u91 = u91 * (1 - (v2 - 0.5) / 2)
+                                    end
+
+                                    u93 = u93 + 1
+
+                                    if u93 >= 4 then
+                                        v2 = Instance.new("Folder")
+                                        v2.Name = "Stopped"
+                                        v2.Parent = u218
+                                    end
+                                end
+
+                                local u515 = Instance.new("Folder")
+                                u515.Name = "Bounced"
+                                u515.Parent = u218
+
+                                task.delay(
+                                    0.05,
+                                    function() -- Line: 502; upvalues: u515 (val)
+                                        u515:Destroy()
+                                    end
+                                )
+
+                                if RunService:IsClient() then
+                                    if u218:FindFirstChild("Bounce1") then
+                                        Sound.playsound(u218["Bounce" .. math.random(1, 4)])
+                                    elseif u218:FindFirstChild("Bounce") then
+                                        Sound.playsound(u218.Bounce)
+                                    end
+                                end
+                            end
+
+                            local v15 = u86
+                            u91 = (u91.unit - 1.45 * u91.unit:Dot(v15) * u86)
+                                * u91.magnitude
+                        end
+                    end
+
+                    if u93 >= 1 then
+                        u91 = lerp(u91, Vector3.new(), 0.25, 0.016666666666666666)
+                    end
+
+                    u91 = u91 + u331 * 0.016666666666666666
+                end
+            end
+
+            return
+        end
+
+        u227:Disconnect()
+    end))
+end
+
+return v1
+-- Script Path: game:GetService("ReplicatedStorage").Packages.Net
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Packages.Net
+-- Decompile time: 1.18 ms
+
+local RunService = game:GetService("RunService")
+return {
+    RemoteEvent = function(a1, a2) -- Line: 25; upvalues: RunService (val); types: a1: table, a2: string
+        local v1
+        local v2 = "RE/" .. a2
+
+        if not RunService:IsServer() then
+            v1 = script:WaitForChild(v2, 10)
+
+            if not v1 then
+                error("Failed to find RemoteEvent: " .. v2, 2)
+            end
+
+            return v1
+        end
+
+        v1 = script:FindFirstChild(v2)
+
+        if not v1 then
+            v1 = Instance.new("RemoteEvent")
+            v1.Name = v2
+            v1.Parent = script
+        end
+
+        return v1
+    end,
+    UnreliableRemoteEvent = function(a1, a2) -- Line: 59; upvalues: RunService (val); types: a1: table, a2: string
+        local v1
+        local v2 = "URE/" .. a2
+
+        if not RunService:IsServer() then
+            v1 = script:WaitForChild(v2, 10)
+
+            if not v1 then
+                error("Failed to find UnreliableRemoteEvent: " .. v2, 2)
+            end
+
+            return v1
+        end
+
+        v1 = script:FindFirstChild(v2)
+
+        if not v1 then
+            v1 = Instance.new("UnreliableRemoteEvent")
+            v1.Name = v2
+            v1.Parent = script
+        end
+
+        return v1
+    end,
+    Connect = function(self, a2, a3) -- Line: 91; upvalues: RunService (val); types: self: table, a2: string, a3: function
+        if RunService:IsServer() then
+            return self:RemoteEvent(a2).OnServerEvent:Connect(a3)
+        end
+
+        return self:RemoteEvent(a2).OnClientEvent:Connect(a3)
+    end,
+    ConnectUnreliable = function(a1, a2, a3) -- Line: 112; upvalues: RunService (val); types: a1: table, a2: string, a3: function
+        if RunService:IsServer() then
+            return a1:UnreliableRemoteEvent(a2).OnServerEvent:Connect(a3)
+        end
+
+        return a1:UnreliableRemoteEvent(a2).OnClientEvent:Connect(a3)
+    end,
+    RemoteFunction = function(a1, a2) -- Line: 135; upvalues: RunService (val); types: a1: table, a2: string
+        local v1
+        local v2 = "RF/" .. a2
+
+        if not RunService:IsServer() then
+            v1 = script:WaitForChild(v2, 10)
+
+            if not v1 then
+                error("Failed to find RemoteFunction: " .. v2, 2)
+            end
+
+            return v1
+        end
+
+        v1 = script:FindFirstChild(v2)
+
+        if not v1 then
+            v1 = Instance.new("RemoteFunction")
+            v1.Name = v2
+            v1.Parent = script
+        end
+
+        return v1
+    end,
+    Handle = function(a1, a2, a3) -- Line: 164; types: a1: table, a2: string, a3: function
+        a1:RemoteFunction(a2).OnServerInvoke = a3
+    end,
+    Invoke = function(a1, a2, ...) -- Line: 176; types: a1: table, a2: string
+        return (a1:RemoteFunction(a2)):InvokeServer(...)
+    end,
+    Clean = function(a1) -- Line: 186
+        script:ClearAllChildren()
+    end,
+}
+-- Script Path: game:GetService("ReplicatedStorage").Packages.t
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Packages.t
+-- Decompile time: 7.97 ms
+
+local u0 = {}
+
+function u0.type(a1) -- Line: 8; types: a1: string
+    return function(a1_2) -- Line: 9; upvalues: a1 (val)
+        local v1 = type(a1_2)
+
+        if v1 == a1 then
+            return true
+        end
+
+        return false, string.format("%s expected, got %s", a1, v1)
+    end
+end
+
+function u0.typeof(a1) -- Line: 19; types: a1: string
+    return function(a1_2) -- Line: 20; upvalues: a1 (val)
+        local v1 = typeof(a1_2)
+
+        if v1 == a1 then
+            return true
+        end
+
+        return false, string.format("%s expected, got %s", a1, v1)
+    end
+end
+
+function u0.any(a1) -- Line: 37
+    if a1 ~= nil then
+        return true
+    end
+
+    return false, "any expected, got nil"
+end
+
+u0.boolean = u0.typeof("boolean")
+u0.buffer = u0.typeof("buffer")
+u0.thread = u0.typeof("thread")
+u0.callback = u0.typeof("function")
+u0["function"] = u0.callback
+u0.none = u0.typeof("nil")
+u0["nil"] = u0.none
+u0.string = u0.typeof("string")
+
+function u0.utf8(a1) -- Line: 102; upvalues: u0 (val)
+    local v1, v2 = u0.string(a1)
+
+    if not v1 then
+        return false, v2
+    end
+
+    if utf8.len(a1) == nil then
+        return false, "String is not utf8"
+    end
+
+    return true
+end
+
+u0.table = u0.typeof("table")
+u0.userdata = u0.type("userdata")
+u0.vector = u0.type("vector")
+
+function u0.number(a1) -- Line: 150
+    local v1 = typeof(a1)
+
+    if v1 ~= "number" then
+        return false, string.format("number expected, got %s", v1)
+    end
+
+    if a1 == a1 then
+        return true
+    end
+
+    return false, "unexpected NaN value"
+end
+
+function u0.nan(a1) -- Line: 170
+    local v1 = typeof(a1)
+
+    if v1 ~= "number" then
+        return false, string.format("number expected, got %s", v1)
+    end
+
+    if a1 ~= a1 then
+        return true
+    end
+
+    return false, "unexpected non-NaN value"
+end
+
+u0.Axes = u0.typeof("Axes")
+u0.BrickColor = u0.typeof("BrickColor")
+u0.CatalogSearchParams = u0.typeof("CatalogSearchParams")
+u0.CFrame = u0.typeof("CFrame")
+u0.Content = u0.typeof("Content")
+u0.Color3 = u0.typeof("Color3")
+u0.ColorSequence = u0.typeof("ColorSequence")
+u0.ColorSequenceKeypoint = u0.typeof("ColorSequenceKeypoint")
+u0.DateTime = u0.typeof("DateTime")
+u0.DockWidgetPluginGuiInfo = u0.typeof("DockWidgetPluginGuiInfo")
+u0.Enum = u0.typeof("Enum")
+u0.EnumItem = u0.typeof("EnumItem")
+u0.Enums = u0.typeof("Enums")
+u0.Faces = u0.typeof("Faces")
+u0.FloatCurveKey = u0.typeof("FloatCurveKey")
+u0.Font = u0.typeof("Font")
+u0.Instance = u0.typeof("Instance")
+u0.NumberRange = u0.typeof("NumberRange")
+u0.NumberSequence = u0.typeof("NumberSequence")
+u0.NumberSequenceKeypoint = u0.typeof("NumberSequenceKeypoint")
+u0.OverlapParams = u0.typeof("OverlapParams")
+u0.PathWaypoint = u0.typeof("PathWaypoint")
+u0.PhysicalProperties = u0.typeof("PhysicalProperties")
+u0.Random = u0.typeof("Random")
+u0.Ray = u0.typeof("Ray")
+u0.RaycastParams = u0.typeof("RaycastParams")
+u0.RaycastResult = u0.typeof("RaycastResult")
+u0.RBXScriptConnection = u0.typeof("RBXScriptConnection")
+u0.RBXScriptSignal = u0.typeof("RBXScriptSignal")
+u0.Rect = u0.typeof("Rect")
+u0.Region3 = u0.typeof("Region3")
+u0.Region3int16 = u0.typeof("Region3int16")
+u0.TweenInfo = u0.typeof("TweenInfo")
+u0.UDim = u0.typeof("UDim")
+u0.UDim2 = u0.typeof("UDim2")
+u0.Vector2 = u0.typeof("Vector2")
+u0.Vector2int16 = u0.typeof("Vector2int16")
+u0.Vector3 = u0.typeof("Vector3")
+u0.Vector3int16 = u0.typeof("Vector3int16")
+
+function u0.literalList(a1) -- Line: 543; types: a1: table
+    local u1 = {}
+
+    for i, v in ipairs(a1) do
+        u1[v] = true
+    end
+
+    return function(a1_2) -- Line: 549; upvalues: u1 (val), a1 (val)
+        if u1[a1_2] then
+            return true
+        end
+
+        for i, v in ipairs(a1) do
+            if v == a1_2 then
+                return true
+            end
+        end
+
+        return false, "bad type for literal list"
+    end
+end
+
+function u0.literal(...) -- Line: 570; upvalues: u0 (val)
+    local v1
+    local v2 = select("#", ...)
+
+    if v2 == 1 then
+        local u4 = ...
+        return function(a1) -- Line: 574; upvalues: u4 (val)
+            if a1 ~= u4 then
+                return false, string.format("expected %s, got %s", tostring(u4), (tostring(a1)))
+            end
+
+            return true
+        end
+    end
+
+    local v3 = {}
+
+    for i = 1, v2 do
+        v1 = select(i, ...)
+        v3[i] = (u0.literal(v1))
+    end
+
+    return u0.unionList(v3)
+end
+
+u0.exactly = u0.literal
+
+function u0.keyOf(a1) -- Line: 605; upvalues: u0 (val)
+    local v1 = {}
+    local v2 = 0
+
+    for k in pairs(a1) do
+        v2 = v2 + 1
+        v1[v2] = k
+    end
+
+    return u0.literal(table.unpack(v1, 1, v2))
+end
+
+function u0.valueOf(a1) -- Line: 623; upvalues: u0 (val)
+    local v1 = {}
+    local v2 = 0
+
+    for k, v in pairs(a1) do
+        v2 = v2 + 1
+        v1[v2] = v
+    end
+
+    return u0.literal(table.unpack(v1, 1, v2))
+end
+
+function u0.integer(a1) -- Line: 641; upvalues: u0 (val)
+    local v1, v2 = u0.number(a1)
+
+    if not v1 then
+        return false, v2 or ""
+    end
+
+    if a1 % 1 == 0 then
+        return true
+    end
+
+    return false, string.format("integer expected, got %s", a1)
+end
+
+function u0.numberMin(a1) -- Line: 661; upvalues: u0 (val); types: a1: number
+    return function(a1_2) -- Line: 662; upvalues: u0 (upval), a1 (val)
+        local v1, v2 = u0.number(a1_2)
+
+        if not v1 then
+            return false, v2 or ""
+        end
+
+        if a1 <= a1_2 then
+            return true
+        end
+
+        return false, string.format("number >= %s expected, got %s", a1, a1_2)
+    end
+end
+
+function u0.numberMax(a1) -- Line: 683; upvalues: u0 (val); types: a1: number
+    return function(a1_2) -- Line: 684; upvalues: u0 (upval), a1 (val)
+        local v1, v2 = u0.number(a1_2)
+
+        if not v1 then
+            return false, v2
+        end
+
+        if a1_2 <= a1 then
+            return true
+        end
+
+        return false, string.format("number <= %s expected, got %s", a1, a1_2)
+    end
+end
+
+function u0.numberMinExclusive(a1) -- Line: 705; upvalues: u0 (val); types: a1: number
+    return function(a1_2) -- Line: 706; upvalues: u0 (upval), a1 (val)
+        local v1, v2 = u0.number(a1_2)
+
+        if not v1 then
+            return false, v2 or ""
+        end
+
+        if a1 < a1_2 then
+            return true
+        end
+
+        return false, string.format("number > %s expected, got %s", a1, a1_2)
+    end
+end
+
+function u0.numberMaxExclusive(a1) -- Line: 727; upvalues: u0 (val); types: a1: number
+    return function(a1_2) -- Line: 728; upvalues: u0 (upval), a1 (val)
+        local v1, v2 = u0.number(a1_2)
+
+        if not v1 then
+            return false, v2 or ""
+        end
+
+        if a1_2 < a1 then
+            return true
+        end
+
+        return false, string.format("number < %s expected, got %s", a1, a1_2)
+    end
+end
+
+u0.numberPositive = u0.numberMinExclusive(0)
+u0.numberNegative = u0.numberMaxExclusive(0)
+
+function u0.numberConstrained(a1, a2) -- Line: 764; upvalues: u0 (val); types: a1: number, a2: number
+    assert((u0.number(a1)))
+    assert((u0.number(a2)))
+
+    local u17 = u0.numberMin(a1)
+    local u21 = u0.numberMax(a2)
+
+    return function(a1) -- Line: 770; upvalues: u17 (val), u21 (val)
+        local v1, v2 = u17(a1)
+
+        if not v1 then
+            return false, v2 or ""
+        end
+
+        local v3, v4 = u21(a1)
+
+        if not v3 then
+            return false, v4 or ""
+        end
+
+        return true
+    end
+end
+
+function u0.numberConstrainedExclusive(a1, a2) -- Line: 793; upvalues: u0 (val); types: a1: number, a2: number
+    assert((u0.number(a1)))
+    assert((u0.number(a2)))
+
+    local u17 = u0.numberMinExclusive(a1)
+    local u21 = u0.numberMaxExclusive(a2)
+
+    return function(a1) -- Line: 799; upvalues: u17 (val), u21 (val)
+        local v1, v2 = u17(a1)
+
+        if not v1 then
+            return false, v2 or ""
+        end
+
+        local v3, v4 = u21(a1)
+
+        if not v3 then
+            return false, v4 or ""
+        end
+
+        return true
+    end
+end
+
+function u0.match(a1) -- Line: 821; upvalues: u0 (val); types: a1: string
+    assert((u0.string(a1)))
+    return function(a1_2) -- Line: 823; upvalues: u0 (upval), a1 (val)
+        local v1, v2 = u0.string(a1_2)
+
+        if not v1 then
+            return false, v2
+        end
+
+        if string.match(a1_2, a1) == nil then
+            return false, string.format("%q failed to match pattern %q", a1_2, a1)
+        end
+
+        return true
+    end
+end
+
+function u0.optional(a1) -- Line: 844; upvalues: u0 (val); types: a1: function
+    assert((u0.callback(a1)))
+    return function(a1_2) -- Line: 846; upvalues: a1 (val)
+        if a1_2 == nil then
+            return true
+        end
+
+        local v1, v2 = a1(a1_2)
+
+        if v1 then
+            return true
+        end
+
+        return false, string.format("(optional) %s", v2 or "")
+    end
+end
+
+function u0.tuple(...) -- Line: 867
+    local u0 = {}
+    u0[1] = ...
+
+    return function(...) -- Line: 869; upvalues: u0 (val)
+        local v1, v2
+        local v3 = {...}
+
+        for i, v in ipairs(u0) do
+            v1, v2 = v(v3[i])
+
+            if v1 == false then
+                return false, string.format("Bad tuple index #%s:\n\t%s", i, v2 or "")
+            end
+        end
+
+        return true
+    end
+end
+
+function u0.keys(a1) -- Line: 889; upvalues: u0 (val); types: a1: function
+    assert((u0.callback(a1)))
+    return function(a1_2) -- Line: 891; upvalues: u0 (upval), a1 (val)
+        local v1, v2
+        local v3, v4 = u0.table(a1_2)
+
+        if v3 == false then
+            return false, v4 or ""
+        end
+
+        for k in pairs(a1_2) do
+            v1, v2 = a1(k)
+
+            if v1 == false then
+                return false, string.format("bad key %s:\n\t%s", tostring(k), v2 or "")
+            end
+        end
+
+        return true
+    end
+end
+
+function u0.values(a1) -- Line: 915; upvalues: u0 (val); types: a1: function
+    assert((u0.callback(a1)))
+    return function(a1_2) -- Line: 917; upvalues: u0 (upval), a1 (val)
+        local v1, v2
+        local v3, v4 = u0.table(a1_2)
+
+        if v3 == false then
+            return false, v4 or ""
+        end
+
+        for k, v in pairs(a1_2) do
+            v1, v2 = a1(v)
+
+            if v1 == false then
+                return false, string.format("bad value for key %s:\n\t%s", tostring(k), v2 or "")
+            end
+        end
+
+        return true
+    end
+end
+
+function u0.map(a1, a2) -- Line: 942; upvalues: u0 (val); types: a1: function, a2: function
+    assert((u0.callback(a1)))
+    assert((u0.callback(a2)))
+
+    local u17 = u0.keys(a1)
+    local u21 = u0.values(a2)
+
+    return function(a1) -- Line: 948; upvalues: u17 (val), u21 (val)
+        local v1, v2 = u17(a1)
+
+        if not v1 then
+            return false, v2 or ""
+        end
+
+        local v3, v4 = u21(a1)
+
+        if not v3 then
+            return false, v4 or ""
+        end
+
+        return true
+    end
+end
+
+function u0.set(a1) -- Line: 970; upvalues: u0 (val); types: a1: function
+    return u0.map(a1, u0.literal(true))
+end
+
+local u180 = u0.keys(u0.integer)
+
+function u0.array(a1) -- Line: 983; upvalues: u0 (val), u180 (val); types: a1: function
+    assert((u0.callback(a1)))
+
+    local u10 = u0.values(a1)
+
+    return function(a1) -- Line: 987; upvalues: u180 (upval), u10 (val)
+        local v1, v2 = u180(a1)
+
+        if v1 == false then
+            return false, string.format("[array] %s", v2 or "")
+        end
+
+        v2 = 0
+
+        for i in ipairs(a1) do
+            v2 = v2 + 1
+        end
+
+        for k in pairs(a1) do
+            if not (k < 1) and not (v2 < k) then
+                continue
+            end
+
+            return false, string.format("[array] key %s must be sequential", (tostring(k)))
+        end
+
+        local v3, v4 = u10(a1)
+
+        if not v3 then
+            return false, string.format("[array] %s", v4 or "")
+        end
+
+        return true
+    end
+end
+
+function u0.strictArray(...) -- Line: 1023; upvalues: u0 (val), u180 (val)
+    local u0_2 = {}
+    u0_2[1] = ...
+
+    assert((u0.array(u0.callback)(u0_2)))
+
+    return function(a1) -- Line: 1027; upvalues: u180 (upval), u0_2 (val)
+        local v1, v2
+        local v3, v4 = u180(a1)
+
+        if v3 == false then
+            return false, string.format("[strictArray] %s", v4 or "")
+        end
+
+        if #u0_2 < #a1 then
+            return false, string.format("[strictArray] Array size exceeds limit of %d", #u0_2)
+        end
+
+        for k, v in pairs(u0_2) do
+            v1, v2 = v(a1[k])
+
+            if not v1 then
+                return false, string.format("[strictArray] Array index #%d - %s", k, v2)
+            end
+        end
+
+        return true
+    end
+end
+
+local u185 = u0.array(u0.callback)
+
+function u0.unionList(a1) -- Line: 1059; upvalues: u185 (val); types: a1: table
+    assert((u185(a1)))
+    return function(a1_2) -- Line: 1062; upvalues: a1 (val)
+        for i, v in ipairs(a1) do
+            if v(a1_2) then
+                return true
+            end
+        end
+
+        return false, "bad type for union"
+    end
+end
+
+function u0.union(...) -- Line: 1080; upvalues: u0 (val)
+    return u0.unionList({...})
+end
+
+u0.some = u0.union
+
+function u0.intersectionList(a1) -- Line: 1096; upvalues: u185 (val); types: a1: table
+    assert((u185(a1)))
+    return function(a1_2) -- Line: 1099; upvalues: a1 (val)
+        local v1, v2
+
+        for i, v in ipairs(a1) do
+            v1, v2 = v(a1_2)
+
+            if not v1 then
+                return false, v2 or ""
+            end
+        end
+
+        return true
+    end
+end
+
+function u0.intersection(...) -- Line: 1118; upvalues: u0 (val)
+    return u0.intersectionList({...})
+end
+
+u0.every = u0.intersection
+local u195 = u0.map(u0.any, u0.callback)
+
+function u0.interface(a1) -- Line: 1137; upvalues: u195 (val), u0 (val); types: a1: table
+    assert((u195(a1)))
+    return function(a1_2) -- Line: 1139; upvalues: u0 (upval), a1 (val)
+        local v1, v2
+        local v3, v4 = u0.table(a1_2)
+
+        if v3 == false then
+            return false, v4 or ""
+        end
+
+        for k, v in pairs(a1) do
+            v1, v2 = v(a1_2[k])
+
+            if v1 == false then
+                return false,
+                    string.format("[interface] bad value for %s:\n\t%s", tostring(k), v2 or "")
+            end
+        end
+
+        return true
+    end
+end
+
+function u0.strictInterface(a1) -- Line: 1163; upvalues: u195 (val), u0 (val); types: a1: table
+    assert((u195(a1)))
+    return function(a1_2) -- Line: 1165; upvalues: u0 (upval), a1 (val)
+        local v1, v2
+        local v3, v4 = u0.table(a1_2)
+
+        if v3 == false then
+            return false, v4 or ""
+        end
+
+        for k, v in pairs(a1) do
+            v1, v2 = v(a1_2[k])
+
+            if v1 == false then
+                return false,
+                    string.format("[interface] bad value for %s:\n\t%s", tostring(k), v2 or "")
+            end
+        end
+
+        for k2 in pairs(a1_2) do
+            if not a1[k2] then
+                return false, string.format("[interface] unexpected field %q", (tostring(k2)))
+            end
+        end
+
+        return true
+    end
+end
+
+function u0.instanceOf(a1, a2) -- Line: 1196; upvalues: u0 (val); types: a1: string
+    assert((u0.string(a1)))
+
+    local u13 = nil
+
+    if a2 ~= nil then
+        u13 = u0.children(a2)
+    end
+
+    return function(a1_2) -- Line: 1204; upvalues: u0 (upval), a1 (val), u13 (ref)
+        local v1, v2 = u0.Instance(a1_2)
+
+        if not v1 then
+            return false, v2 or ""
+        end
+
+        if a1_2.ClassName ~= a1 then
+            return false, string.format("%s expected, got %s", a1, a1_2.ClassName)
+        end
+
+        if u13 then
+            local v3, v4 = u13(a1_2)
+
+            if not v3 then
+                return false, v4
+            end
+        end
+
+        return true
+    end
+end
+
+u0.instance = u0.instanceOf
+
+function u0.instanceIsA(a1, a2) -- Line: 1234; upvalues: u0 (val); types: a1: string
+    assert((u0.string(a1)))
+
+    local u13 = nil
+
+    if a2 ~= nil then
+        u13 = u0.children(a2)
+    end
+
+    return function(a1_2) -- Line: 1242; upvalues: u0 (upval), a1 (val), u13 (ref)
+        local v1, v2 = u0.Instance(a1_2)
+
+        if not v1 then
+            return false, v2 or ""
+        end
+
+        if not a1_2:IsA(a1) then
+            return false, string.format("%s expected, got %s", a1, a1_2.ClassName)
+        end
+
+        if u13 then
+            local v3, v4 = u13(a1_2)
+
+            if not v3 then
+                return false, v4
+            end
+        end
+
+        return true
+    end
+end
+
+function u0.enum(a1) -- Line: 1270; upvalues: u0 (val)
+    assert((u0.Enum(a1)))
+    return function(a1_2) -- Line: 1272; upvalues: u0 (upval), a1 (val)
+        local v1, v2 = u0.EnumItem(a1_2)
+
+        if not v1 then
+            return false, v2
+        end
+
+        if a1_2.EnumType == a1 then
+            return true
+        end
+
+        return false,
+            string.format("enum of %s expected, got enum of %s", tostring(a1), (tostring(a1_2.EnumType)))
+    end
+end
+
+local u205 = u0.tuple(u0.callback, u0.callback)
+
+function u0.wrap(a1, a2) -- Line: 1297; upvalues: u205 (val)
+    assert((u205(a1, a2)))
+    return function(...) -- Line: 1299; upvalues: a2 (val), a1 (val)
+        assert((a2(...)))
+        return a1(...)
+    end
+end
+
+function u0.strict(a1) -- Line: 1313; types: a1: function
+    return function(...) -- Line: 1314; upvalues: a1 (val)
+        assert((a1(...)))
+    end
+end
+
+local u211 = u0.map(u0.string, u0.callback)
+
+function u0.children(a1) -- Line: 1333; upvalues: u211 (val), u0 (val); types: a1: table
+    assert((u211(a1)))
+    return function(a1_2) -- Line: 1336; upvalues: u0 (upval), a1 (val)
+        local Name, v1, v2
+        local v3, v4 = u0.Instance(a1_2)
+
+        if not v3 then
+            return false, v4 or ""
+        end
+
+        v4 = {}
+
+        for i, v in ipairs(a1_2:GetChildren()) do
+            Name = v.Name
+
+            if a1[Name] then
+                if v4[Name] then
+                    return false,
+                        string.format("Cannot process multiple children with the same name %q", Name)
+                end
+
+                v4[Name] = v
+            end
+        end
+
+        for k, i2 in pairs(a1) do
+            v1, v2 = i2(v4[k])
+
+            if not v1 then
+                return false, string.format("[%s.%s] %s", a1_2:GetFullName(), k, v2 or "")
+            end
+        end
+
+        return true
+    end
+end
+
+return u0
+-- Script Path: game:GetService("ReplicatedStorage").Packages.Observers
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Packages.Observers
+-- Decompile time: 0.19 ms
+
+return {
+    observeTag = require(script.observeTag),
+    observeAttribute = require(script.observeAttribute),
+    observeProperty = require(script.observeProperty),
+    observePlayer = require(script.observePlayer),
+    observeCharacter = require(script.observeCharacter),
+    observeLocalCharacter = require(script.observeLocalCharacter),
+}
+-- Script Path: game:GetService("ReplicatedStorage").Packages.Number
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("ReplicatedStorage").Packages.Number
+-- Decompile time: 1.35 ms
+
+return {
+    addCommas = function(a1) -- Line: 2
+        local v1, v2
+        local v3 = a1
+
+        repeat
+            v1, v2 = string.gsub(v3, "^(-?%d+)(%d%d%d)", "%1,%2")
+            v3 = v1
+        until v2 == 0
+
+        return v3
+    end,
+    toHMS = function(a1) -- Line: 12; types: a1: number
+        return string.format("%02i:%02i:%02i", a1 / 3600, a1 / 60 % 60, a1 % 60)
+    end,
+    formatTime = function(a1) -- Line: 16; types: a1: number
+        local v1 = a1 // 1
+        local v2 = v1 // 86400
+        local v3 = v1 % 86400 // 3600
+        local v4 = v1 % 3600 // 60
+        local v5 = v1 % 60
+
+        if v2 > 0 then
+            if v3 > 0 then
+                return string.format("%dd %dh", v2, v3)
+            end
+
+            return string.format("%dd", v2)
+        end
+
+        if v3 > 0 then
+            if v4 > 0 then
+                return string.format("%dh %dm", v3, v4)
+            end
+
+            return string.format("%dh", v3)
+        end
+
+        if not (v4 > 0) then
+            return string.format("%ds", v5)
+        end
+
+        if v5 > 0 then
+            return string.format("%dm %ds", v4, v5)
+        end
+
+        return string.format("%dm", v4)
+    end,
+    formatTimeFull = function(a1) -- Line: 46
+        local v1 = math.max(0, a1) // 1
+        local v2 = v1 // 86400
+        v1 = v1 % 86400
+        local v3 = v1 // 3600
+        v1 = v1 % 3600
+        local v4 = v1 // 60
+        local v5 = v1 % 60
+        local v6 = ""
+
+        if v2 > 0 then
+            v6 = v6 .. v2 .. "d "
+        end
+
+        if v3 > 0 then
+            v6 = v6 .. v3 .. "h "
+        end
+
+        if v4 > 0 then
+            v6 = v6 .. v4 .. "m "
+        end
+
+        if v5 > 0 or v6 == "" then
+            v6 = v6 .. v5 .. "s "
+        end
+
+        if v6 ~= "" then
+            v6 = string.sub(v6, 1, -2)
+        end
+
+        return v6
+    end,
+}
+-- Script Path: game:GetService("Players").s1fd89188ds1d1.PlayerScripts.CameraScript
+-- Took 0s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("Players").s1fd89188ds1d1.PlayerScripts.CameraScript
+-- Decompile time: 8.19 ms
+
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Players = game:GetService("Players")
+
+game:GetService("StarterPlayer")
+
+local RootCamera = script:WaitForChild("RootCamera")
+local v1 = require((RootCamera:WaitForChild("AttachCamera")))()
+local v2 = require((RootCamera:WaitForChild("FixedCamera")))()
+local v3 = require((RootCamera:WaitForChild("ScriptableCamera")))()
+local v4 = require((RootCamera:WaitForChild("TrackCamera")))()
+local v5 = require((RootCamera:WaitForChild("WatchCamera")))()
+local u66 = require((RootCamera:WaitForChild("ClassicCamera")))()
+local u73 = require(RootCamera:WaitForChild("FollowCamera"))()
+local u81 = require(script:WaitForChild("PopperCam"))
+local Invisicam = require(script:WaitForChild("Invisicam"))
+local u96 = require(script:WaitForChild("TransparencyController"))()
+local GameSettings = UserSettings().GameSettings
+local u100 = false
+
+pcall(function() -- Line: 25; upvalues: u100 (ref)
+    u100 = UserSettings():IsUserFeatureEnabled("UserAllCamerasInLua")
+end)
+
+local u105 = {
+    [Enum.CameraType.Attach] = v1,
+    [Enum.CameraType.Fixed] = v2,
+    [Enum.CameraType.Scriptable] = v3,
+    [Enum.CameraType.Track] = v4,
+    [Enum.CameraType.Watch] = v5,
+    [Enum.CameraType.Follow] = u73,
+}
+local u112 = nil
+local u113 = nil
+local u114 = nil
+local u115 = nil
+local u116 = nil
+local u117 = false
+
+local function IsTouch() -- Line: 53; upvalues: UserInputService (val)
+    return UserInputService.TouchEnabled
+end
+
+local function shouldUsePlayerScriptsCamera() -- Line: 57; upvalues: Players (val), u100 (ref)
+    local LocalPlayer = Players.LocalPlayer
+    local CurrentCamera = workspace.CurrentCamera
+
+    if u100 then
+        return true
+    end
+
+    if not LocalPlayer then
+        return false
+    end
+
+    if CurrentCamera == nil then
+        return true
+    end
+
+    if CurrentCamera and CurrentCamera.CameraType == Enum.CameraType.Custom then
+        return true
+    end
+
+    return false
+end
+
+local function isClickToMoveOn()
+    -- Line: 72
+    -- upvalues: Players (val), u100 (ref), u117 (ref), u116 (ref), UserInputService (val), GameSettings (val)
+    local LocalPlayer = Players.LocalPlayer
+    local CurrentCamera = workspace.CurrentCamera
+    local v1 = if not u100 then
+        if not LocalPlayer then
+            false
+        else
+            if CurrentCamera == nil then
+                true
+            else
+                if not CurrentCamera then
+                    false
+                else
+                    not (CurrentCamera.CameraType ~= Enum.CameraType.Custom)
+    else
+        true
+    local LocalPlayer_2 = Players.LocalPlayer
+
+    if v1 and LocalPlayer_2 then
+        if u117 and u116 == Enum.UserInputType.Touch then
+            if LocalPlayer_2.DevTouchMovementMode == Enum.DevTouchMovementMode.ClickToMove then
+                return true
+            end
+
+            if LocalPlayer_2.DevTouchMovementMode == Enum.DevTouchMovementMode.UserChoice
+                and GameSettings.TouchMovementMode == Enum.TouchMovementMode.ClickToMove then
+                return true
+            end
+
+            return false
+        end
+
+        if UserInputService.TouchEnabled then
+            if LocalPlayer_2.DevTouchMovementMode == Enum.DevTouchMovementMode.ClickToMove then
+                return true
+            end
+
+            if LocalPlayer_2.DevTouchMovementMode == Enum.DevTouchMovementMode.UserChoice
+                and GameSettings.TouchMovementMode == Enum.TouchMovementMode.ClickToMove then
+                return true
+            end
+
+            return false
+        end
+
+        if LocalPlayer_2.DevComputerMovementMode == Enum.DevComputerMovementMode.ClickToMove then
+            return true
+        end
+
+        if LocalPlayer_2.DevComputerMovementMode == Enum.DevComputerMovementMode.UserChoice
+            and GameSettings.ComputerMovementMode == Enum.ComputerMovementMode.ClickToMove then
+            return true
+        end
+
+        return false
+    end
+
+    return false
+end
+
+local function getCurrentCameraMode()
+    -- Line: 91
+    -- upvalues: Players (val), u100 (ref), u117 (ref), u116 (ref), UserInputService (val), isClickToMoveOn (val)
+    -- upvalues: GameSettings (val)
+    local LocalPlayer = Players.LocalPlayer
+    local CurrentCamera = workspace.CurrentCamera
+    local v1 = if not u100 then
+        if not LocalPlayer then
+            false
+        else
+            if CurrentCamera == nil then
+                true
+            else
+                if not CurrentCamera then
+                    false
+                else
+                    not (CurrentCamera.CameraType ~= Enum.CameraType.Custom)
+    else
+        true
+    local LocalPlayer_2 = Players.LocalPlayer
+
+    if v1 and LocalPlayer_2 then
+        local TouchCameraMovementMode
+
+        if u117 and u116 == Enum.UserInputType.Touch then
+            if isClickToMoveOn() then
+                return Enum.DevTouchMovementMode.ClickToMove.Name
+            end
+
+            if LocalPlayer_2.DevTouchCameraMode ~= Enum.DevTouchCameraMovementMode.UserChoice then
+                return LocalPlayer_2.DevTouchCameraMode.Name
+            end
+
+            TouchCameraMovementMode = GameSettings.TouchCameraMovementMode
+
+            if TouchCameraMovementMode == Enum.TouchCameraMovementMode.Default then
+                return Enum.TouchCameraMovementMode.Follow.Name
+            end
+
+            return TouchCameraMovementMode.Name
+        end
+
+        if UserInputService.TouchEnabled then
+            if isClickToMoveOn() then
+                return Enum.DevTouchMovementMode.ClickToMove.Name
+            end
+
+            if LocalPlayer_2.DevTouchCameraMode ~= Enum.DevTouchCameraMovementMode.UserChoice then
+                return LocalPlayer_2.DevTouchCameraMode.Name
+            end
+
+            TouchCameraMovementMode = GameSettings.TouchCameraMovementMode
+
+            if TouchCameraMovementMode == Enum.TouchCameraMovementMode.Default then
+                return Enum.TouchCameraMovementMode.Follow.Name
+            end
+
+            return TouchCameraMovementMode.Name
+        end
+
+        if isClickToMoveOn() then
+            return Enum.DevComputerMovementMode.ClickToMove.Name
+        end
+
+        if LocalPlayer_2.DevComputerCameraMode ~= Enum.DevComputerCameraMovementMode.UserChoice then
+            return LocalPlayer_2.DevComputerCameraMode.Name
+        end
+
+        local ComputerCameraMovementMode = GameSettings.ComputerCameraMovementMode
+
+        if ComputerCameraMovementMode == Enum.ComputerCameraMovementMode.Default then
+            return Enum.ComputerCameraMovementMode.Classic.Name
+        end
+
+        return ComputerCameraMovementMode.Name
+    end
+end
+
+local function getCameraOcclusionMode() -- Line: 123; upvalues: Players (val), u100 (ref)
+    local LocalPlayer = Players.LocalPlayer
+    local CurrentCamera = workspace.CurrentCamera
+    local v1 = if not u100 then
+        if not LocalPlayer then
+            false
+        else
+            if CurrentCamera == nil then
+                true
+            else
+                if not CurrentCamera then
+                    false
+                else
+                    not (CurrentCamera.CameraType ~= Enum.CameraType.Custom)
+    else
+        true
+    local LocalPlayer_2 = Players.LocalPlayer
+
+    if v1 and LocalPlayer_2 then
+        return LocalPlayer_2.DevCameraOcclusionMode
+    end
+end
+
+local function Update()
+    -- Line: 131
+    -- upvalues: u112 (ref), u113 (ref), u81 (val), Players (val), u100 (ref), u96 (val)
+    if u112 then
+        u112:Update()
+        u112:ApplyVRTransform()
+    end
+
+    u113 = if not workspace.CurrentCamera then
+        u81
+    else
+        if workspace.CurrentCamera.CameraType ~= Enum.CameraType.Fixed then u81 else nil
+
+    if u113 then
+        u113:Update(u112)
+    end
+
+    local LocalPlayer = Players.LocalPlayer
+    local CurrentCamera = workspace.CurrentCamera
+
+    if if not u100 then
+        if not LocalPlayer then
+            false
+        else
+            if CurrentCamera == nil then
+                true
+            else
+                if not CurrentCamera then
+                    false
+                else
+                    not (CurrentCamera.CameraType ~= Enum.CameraType.Custom)
+    else
+        true then
+        u96:Update()
+    end
+end
+
+local function SetEnabledCamera(a1) -- Line: 150; upvalues: u112 (ref)
+    if u112 ~= a1 then
+        if u112 then
+            u112:SetEnabled(false)
+        end
+
+        u112 = a1
+
+        if u112 then
+            u112:SetEnabled(true)
+        end
+    end
+end
+
+local function OnCameraMovementModeChange(a1)
+    -- Line: 162
+    -- upvalues: u112 (ref), u96 (val), u100 (ref), u66 (val), u73 (val), u105 (val), Players (val), u113 (ref)
+    -- upvalues: Invisicam (val)
+    local CurrentCamera, CurrentCamera_2, DevCameraOcclusionMode, LocalPlayer, LocalPlayer_2, v1
+    local dispatch = 0
+
+    while true do
+        if dispatch < 28 then
+            if dispatch < 14 then
+                if dispatch < 7 then
+                    if dispatch < 3 then
+                        dispatch = if dispatch < 1 then
+                            if a1 ~= Enum.DevComputerMovementMode.ClickToMove.Name then 7 else 1
+                        else
+                            if dispatch < 2 then
+                                if u112 == nil then 6 else 2
+                            else
+                                if not u112 then 4 else 3
+                    elseif dispatch < 5 then
+                        if dispatch < 4 then
+                            u112:SetEnabled(false)
+
+                            dispatch = 4
+                        else
+                            u112 = nil
+                            dispatch = if not u112 then 6 else 5
+                        end
+                    elseif dispatch < 6 then
+                        u112:SetEnabled(true)
+
+                        dispatch = 6
+                    else
+                        u96:SetEnabled(true)
+
+                        dispatch = 41
+                    end
+                elseif dispatch < 10 then
+                    if dispatch < 8 then
+                        CurrentCamera = workspace.CurrentCamera
+                        dispatch = if not CurrentCamera then 9 else 8
+                    elseif dispatch < 9 then
+                        CurrentCamera = workspace.CurrentCamera.CameraType
+                        dispatch = 9
+                    else
+                        dispatch = if CurrentCamera == Enum.CameraType.Custom then 11 else 10
+                    end
+                elseif dispatch < 12 then
+                    dispatch = if dispatch < 11 then
+                        if u100 then 18 else 11
+                    else
+                        if a1 ~= Enum.ComputerCameraMovementMode.Classic.Name then 18 else 12
+                elseif dispatch < 13 then
+                    v1 = u66
+                    dispatch = if u112 == v1 then 17 else 13
+                else
+                    dispatch = if not u112 then 15 else 14
+                end
+            elseif dispatch < 21 then
+                if dispatch < 17 then
+                    if dispatch < 15 then
+                        u112:SetEnabled(false)
+
+                        dispatch = 15
+                    elseif dispatch < 16 then
+                        dispatch = if not v1 then 17 else 16
+                    else
+                        u112:SetEnabled(true)
+
+                        dispatch = 17
+                    end
+                elseif not (dispatch < 19) then
+                    dispatch = if dispatch < 20 then
+                        if u100 then 27 else 20
+                    else
+                        if a1 ~= Enum.ComputerCameraMovementMode.Follow.Name then 27 else 21
+                elseif dispatch < 18 then
+                    u96:SetEnabled(true)
+
+                    dispatch = 41
+                else
+                    dispatch = if CurrentCamera == Enum.CameraType.Custom then 20 else 19
+                end
+            elseif dispatch < 24 then
+                if dispatch < 22 then
+                    v1 = u73
+                    dispatch = if u112 == v1 then 26 else 22
+                elseif dispatch < 23 then
+                    dispatch = if not u112 then 24 else 23
+                else
+                    u112:SetEnabled(false)
+
+                    dispatch = 24
+                end
+            elseif dispatch < 26 then
+                if dispatch < 25 then
+                    dispatch = if not v1 then 26 else 25
+                else
+                    u112:SetEnabled(true)
+
+                    dispatch = 26
+                end
+            elseif dispatch < 27 then
+                u96:SetEnabled(true)
+
+                dispatch = 41
+            else
+                dispatch = if not u100 then 35 else 28
+            end
+        elseif dispatch < 42 then
+            if dispatch < 35 then
+                if dispatch < 31 then
+                    if dispatch < 29 then
+                        dispatch = if not u105[CurrentCamera] then 35 else 29
+                    elseif dispatch < 30 then
+                        v1 = u105[CurrentCamera]
+                        dispatch = if u112 == v1 then 34 else 30
+                    else
+                        dispatch = if not u112 then 32 else 31
+                    end
+                elseif dispatch < 33 then
+                    if dispatch < 32 then
+                        u112:SetEnabled(false)
+
+                        dispatch = 32
+                    else
+                        dispatch = if not v1 then 34 else 33
+                    end
+                elseif dispatch < 34 then
+                    u112:SetEnabled(true)
+
+                    dispatch = 34
+                else
+                    u96:SetEnabled(false)
+
+                    dispatch = 41
+                end
+            elseif dispatch < 38 then
+                if dispatch < 36 then
+                    dispatch = if u112 == nil then 40 else 36
+                elseif dispatch < 37 then
+                    dispatch = if not u112 then 38 else 37
+                else
+                    u112:SetEnabled(false)
+
+                    dispatch = 38
+                end
+            elseif dispatch < 40 then
+                if dispatch < 39 then
+                    u112 = nil
+                    dispatch = if not u112 then 40 else 39
+                else
+                    u112:SetEnabled(true)
+
+                    dispatch = 40
+                end
+            elseif dispatch < 41 then
+                u96:SetEnabled(false)
+
+                dispatch = 41
+            else
+                LocalPlayer = Players.LocalPlayer
+                CurrentCamera_2 = workspace.CurrentCamera
+                dispatch = if not u100 then 43 else 42
+            end
+        elseif dispatch < 49 then
+            if dispatch < 45 then
+                if dispatch < 43 then
+                    v1 = true
+                    dispatch = 49
+                else
+                    dispatch = if dispatch < 44 then
+                        if not LocalPlayer then 48 else 44
+                    else
+                        if CurrentCamera_2 == nil then 47 else 45
+                end
+            elseif dispatch < 47 then
+                dispatch = if dispatch < 46 then
+                    if not CurrentCamera_2 then 48 else 46
+                else
+                    if CurrentCamera_2.CameraType ~= Enum.CameraType.Custom then 48 else 47
+            else
+                v1 = dispatch < 48
+                dispatch = 49
+            end
+        elseif dispatch < 53 then
+            if dispatch < 51 then
+                if dispatch < 50 then
+                    LocalPlayer_2 = Players.LocalPlayer
+                    dispatch = if not v1 then 52 else 50
+                else
+                    dispatch = if not LocalPlayer_2 then 52 else 51
+                end
+            else
+                DevCameraOcclusionMode = if dispatch < 52 then LocalPlayer_2.DevCameraOcclusionMode else nil
+                dispatch = 53
+            end
+        elseif dispatch < 55 then
+            dispatch = if dispatch < 54 then
+                if u113 ~= Invisicam then 56 else 54
+            else
+                if DevCameraOcclusionMode == Enum.DevCameraOcclusionMode.Invisicam then 56 else 55
+        else
+            if not (dispatch < 56) then
+                return
+            end
+
+            Invisicam:Cleanup()
+
+            dispatch = 56
+        end
+    end
+end
+
+local function OnCameraTypeChanged(a1) -- Line: 197; upvalues: UserInputService (val)
+    if a1 == Enum.CameraType.Scriptable
+        and UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+    end
+end
+
+local function OnCameraSubjectChanged(a1) -- Line: 206; upvalues: u96 (val)
+    u96:SetSubject(a1)
+end
+
+local function OnNewCamera()
+    -- Line: 210
+    -- upvalues: OnCameraMovementModeChange (val), getCurrentCameraMode (val), u114 (ref), u115 (ref), u96 (val)
+    -- upvalues: UserInputService (val)
+    OnCameraMovementModeChange(getCurrentCameraMode())
+
+    local CurrentCamera = workspace.CurrentCamera
+
+    if CurrentCamera then
+        if u114 then
+            u114:disconnect()
+        end
+
+        if u115 then
+            u115:disconnect()
+        end
+
+        u114 = (CurrentCamera:GetPropertyChangedSignal("CameraSubject")):connect(function()
+            -- Line: 223
+            -- upvalues: CurrentCamera (val), u96 (upval)
+            local CameraSubject = CurrentCamera.CameraSubject
+            u96:SetSubject(CameraSubject)
+        end)
+        u115 = (CurrentCamera:GetPropertyChangedSignal("CameraType")):connect(function()
+            -- Line: 227
+            -- upvalues: OnCameraMovementModeChange (upval), getCurrentCameraMode (upval), CurrentCamera (val)
+            -- upvalues: UserInputService (upval)
+            OnCameraMovementModeChange(getCurrentCameraMode())
+
+            if CurrentCamera.CameraType == Enum.CameraType.Scriptable
+                and UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+                UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+            end
+        end)
+        local CameraSubject = CurrentCamera.CameraSubject
+
+        u96:SetSubject(CameraSubject)
+
+        if CurrentCamera.CameraType == Enum.CameraType.Scriptable
+            and UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+            UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+        end
+    end
+end
+
+local function OnPlayerAdded(a1)
+    -- Line: 238
+    -- upvalues: OnNewCamera (val), OnCameraMovementModeChange (val), getCurrentCameraMode (val), GameSettings (val)
+    -- upvalues: RunService (val), Update (val)
+    workspace.Changed:connect(function(a1) -- Line: 239; upvalues: OnNewCamera (upval)
+        if a1 == "CurrentCamera" then
+            OnNewCamera()
+        end
+    end)
+
+    a1.Changed:connect(function(a1)
+        -- Line: 245
+        -- upvalues: OnCameraMovementModeChange (upval), getCurrentCameraMode (upval)
+        OnCameraMovementModeChange(getCurrentCameraMode())
+    end)
+
+    GameSettings.Changed:connect(function(a1)
+        -- Line: 249
+        -- upvalues: OnCameraMovementModeChange (upval), getCurrentCameraMode (upval)
+        OnCameraMovementModeChange(getCurrentCameraMode())
+    end)
+
+    RunService:BindToRenderStep("cameraRenderUpdate", Enum.RenderPriority.Camera.Value, Update)
+    OnNewCamera()
+    OnCameraMovementModeChange(getCurrentCameraMode())
+end
+
+while Players.LocalPlayer == nil do
+    Players.PlayerAdded:wait()
+end
+
+u117 = (pcall(function() -- Line: 261; upvalues: u116 (ref), UserInputService (val)
+    u116 = UserInputService:GetLastInputType()
+    UserInputService.LastInputTypeChanged:connect(function(a1) -- Line: 263; upvalues: u116 (upval)
+        u116 = a1
+    end)
+end))
+OnPlayerAdded(Players.LocalPlayer)
+-- Script Path: game:GetService("Players").s1fd89188ds1d1.PlayerScripts.UpperBodyAim
+-- Took 0.02s to decompile.
+-- Executor: Real (3.4.3)
+
+-- Script path: game:GetService("Players").s1fd89188ds1d1.PlayerScripts.UpperBodyAim
+-- Decompile time: 22.01 ms
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+local u66 = {}
+local u67 = {}
+
+local function expApproach(a1, a2, a3, a4) -- Line: 20
+    return a1 + (a2 - a1) * (1 - math.exp(-a3 * a4))
+end
+
+local function angleDelta(a1, a2) -- Line: 24
+    return (a1 - a2 + 3.141592653589793) % 6.283185307179586 - 3.141592653589793
+end
+
+local function getLocalAim(a1) -- Line: 28; upvalues: Workspace (val)
+    local CurrentCamera = Workspace.CurrentCamera
+
+    if not CurrentCamera then
+        return 0, 0
+    end
+
+    local LookVector = CurrentCamera.CFrame.LookVector
+    local v1 = math.asin((math.clamp(LookVector.Y, -0.95, 0.95)))
+    local v2 = Vector3.new(LookVector.X, 0, LookVector.Z)
+
+    if v2.Magnitude <= 0.001 then
+        return v1, 0
+    end
+
+    local Unit = v2.Unit
+
+    return v1,
+        (math.atan2(a1.CFrame.RightVector:Dot(Unit), (a1.CFrame.LookVector:Dot(Unit))))
+end
+
+local function attachCharacter(a1)
+    -- Line: 49
+    -- upvalues: u66 (val), u67 (val), RunService (val), LocalPlayer (val), getLocalAim (val)
+    if not u66[a1] and not u67[a1] then
+        u67[a1] = true
+        task.spawn(function()
+            -- Line: 55
+            -- upvalues: a1 (val), u67 (upval), RunService (upval), LocalPlayer (upval), getLocalAim (upval)
+            -- upvalues: u66 (upval)
+            local u14, u27, v1, v2, v3, v4
+            local v5 = os.clock() + 10
+
+            repeat
+                u14 = a1:FindFirstChildOfClass("Humanoid")
+                v1 = u14 and u14:FindFirstChildOfClass("Animator")
+                u27 = a1:FindFirstChild("HumanoidRootPart")
+                v2 = a1:FindFirstChild("LowerTorso")
+                v3 = a1:FindFirstChild("UpperTorso")
+                v4 = a1:FindFirstChild("Head")
+
+                if u14 and v1 and u27 and v2 and v3 and v4 then
+                    break
+                end
+
+                task.wait(0.1)
+            until not a1.Parent or v5 <= os.clock()
+
+            u67[a1] = nil
+
+            if not a1.Parent then
+                return
+            end
+
+            local u69 = v2
+
+            if u69 then
+                u69 = v2:FindFirstChild("Root")
+            end
+
+            local u78 = v3
+
+            if u78 then
+                u78 = v3:FindFirstChild("Waist")
+            end
+
+            local u88 = v4
+
+            if u88 then
+                u88 = v4:FindFirstChild("Neck")
+            end
+
+            local LeftUpperArm = a1:FindFirstChild("LeftUpperArm")
+            local RightUpperArm = a1:FindFirstChild("RightUpperArm")
+            local LeftShoulder = LeftUpperArm
+
+            if LeftShoulder then
+                LeftShoulder = LeftUpperArm:FindFirstChild("LeftShoulder")
+            end
+
+            local u110 = RightUpperArm
+
+            if u110 then
+                u110 = RightUpperArm:FindFirstChild("RightShoulder")
+            end
+
+            if u14 and v1 and u27 and u69 and u78 and u88 then
+                local u151
+                local u144 = 0
+                local u145 = 0
+                local u146 = 0
+                _, u151 = u27.CFrame:ToOrientation()
+                local Position = u27.Position
+                local u153 = {}
+                local u156 = nil
+
+                local function getAppliedOffsets(a1) -- Line: 103; upvalues: u153 (val)
+                    local v1 = u153[a1]
+
+                    if not v1 then
+                        u153[a1] = {left = CFrame.identity, right = CFrame.identity}
+                    end
+
+                    return v1
+                end
+
+                local function applyLeftOffset(a1, a2) -- Line: 115; upvalues: u153 (val)
+                    local v1 = u153[a1]
+
+                    if not v1 then
+                        u153[a1] = {left = CFrame.identity, right = CFrame.identity}
+                    end
+
+                    a1.Transform = a2 * a1.Transform
+                    v1.left = a2 * v1.left
+                end
+
+                local function applyRightOffset(a1, a2) -- Line: 121; upvalues: u153 (val)
+                    local v1 = u153[a1]
+
+                    if not v1 then
+                        u153[a1] = {left = CFrame.identity, right = CFrame.identity}
+                    end
+
+                    a1.Transform = a1.Transform * a2
+                    v1.right = v1.right * a2
+                end
+
+                local function removeAppliedOffsets() -- Line: 127; upvalues: u153 (val)
+                    local v1
+
+                    for i, j in u153 do
+                        if i.Parent then
+                            v1 = (j.left:Inverse()) * i.Transform
+                            i.Transform = v1 * j.right:Inverse()
+                        end
+                    end
+
+                    table.clear(u153)
+                end
+
+                local u167 = RunService.PreAnimation:Connect(removeAppliedOffsets)
+                local u177 = RunService.PreSimulation:Connect(function(a1_2)
+                    -- Line: 140
+                    -- upvalues: a1 (upval), u27 (ref), Position (ref), u146 (ref), u151 (ref), u14 (ref)
+                    -- upvalues: LocalPlayer (upval), getLocalAim (upval), u144 (ref), u145 (ref), u69 (val), u153 (val)
+                    -- upvalues: u78 (val), u88 (val), LeftShoulder (val), u110 (val)
+                    if a1.Parent and u27.Parent then
+                        local Y, v1, v2, v3, v4, v5, v6, v7, v8
+                        _, v5 = u27.CFrame:ToOrientation()
+                        local Position_2 = u27.Position
+                        u146 = if not (8 < (Position_2 - Position).Magnitude) then
+                            math.clamp(u146 - ((v5 - u151 + 3.141592653589793) % 6.283185307179586 - 3.141592653589793), -0.8726646259971648, 0.8726646259971648)
+                        else
+                            0
+                        u151 = v5
+                        Position = Position_2
+                        local v9 = (u14:GetState()) == Enum.HumanoidStateType.Climbing
+                        v5 = a1:FindFirstChild("GroundSmashing") ~= nil
+                        local v10 = v9 or v5
+
+                        if a1 ~= LocalPlayer.Character then
+                            local Attribute = a1:GetAttribute("Aim")
+                            v6 = if not (typeof(Attribute) == "Vector2") then
+                                0
+                            else
+                                math.asin((math.clamp(Attribute.X, -0.95, 0.95)))
+                            Y = if not v8 then 0 else Attribute.Y
+                        else
+                            v7, v8 = getLocalAim(u27)
+                            v6 = v7
+                            Y = v8
+                        end
+
+                        if u14.Health <= 0 or v5 then
+                            v6 = 0
+                            Y = 0
+                        end
+
+                        v5 = a1:FindFirstChild("Gun")
+                        v7 = false
+
+                        if v5 ~= nil then
+                            v7 = v5:GetAttribute("Planting") == true
+                        end
+
+                        v5 = v7 or v9
+                        v6 = math.clamp(v6, -0.9599310885968813, 0.9599310885968813)
+                        local v11 = math.clamp(Y, -(if not v5 then 1.2217304763960306 else 3.141592653589793), v9)
+                        local v12 = math.clamp(a1_2, 0.004166666666666667, 0.1)
+                        local v13 = u144
+                        u144 = v13 + (v6 - v13) * (1 - math.exp(-18 * v12))
+                        u145 = u145
+                            + ((v11 - u145 + 3.141592653589793) % 6.283185307179586 - 3.141592653589793)
+                                * (1 - math.exp(-18 * v12))
+                        u145 = math.clamp((u145 - 0 + 3.141592653589793) % 6.283185307179586 - 3.141592653589793, -v9, v9)
+                        local AssemblyLinearVelocity = u27.AssemblyLinearVelocity
+                        local Magnitude = (Vector3.new(AssemblyLinearVelocity.X, 0, AssemblyLinearVelocity.Z)).Magnitude
+                        v8 = if u14.Health <= 0 or v10 then
+                            20
+                        else
+                            if not (Magnitude > 1.25) then
+                                if not (0.6981317007977318 < (math.abs(u146))) then 0.65 else 4
+                            else
+                                5.5
+                        local v14 = u146
+                        u146 = v14 + (0 - v14) * (1 - math.exp(-v8 * v12))
+                        v13 = u69
+                        v14 = CFrame.Angles(0, u146, 0)
+                        v8 = u153[v13]
+
+                        if not v8 then
+                            u153[v13] = {left = CFrame.identity, right = CFrame.identity}
+                        end
+
+                        v13.Transform = v13.Transform * v14
+                        v8.right = v8.right * v14
+                        v11 = a1:FindFirstChild("Crouched") ~= nil
+                        v6 = false
+
+                        if u144 < 0 then
+                            v6 = not v7
+                        end
+
+                        v7 = if not v6 then
+                            0
+                        else
+                            math.clamp((-u144 - 0.4363323129985824) / 0.5235987755982989, 0, 1)
+                        v7 = v7 * v7 * (3 - v7 * 2)
+
+                        if not v6 then
+                            v14 = 1 - (if not v11 then 0.25 else 0.15)
+                        else
+                            v9 = if not v11 then 0.38 else 0.32
+                            v1 = if not v11 then 0.5 else 0.55
+                            v13 = v9 + ((if not v11 then 0.6 else 0.55) - v9) * v7
+                            v14 = v1 + ((if not v11 then 0.38 else 0.4) - v1) * v7
+                        end
+
+                        v6 = if not v11 then 0.45 else 0.55
+                        v11 = v7 * 0.06981317007977317 + 0.4188790204786391
+                        v7 = math.clamp(u144 * v6, -v11, 0.4363323129985824)
+
+                        if not v5 then
+                            v2 = (CFrame.Angles(0, -u146 + u145 * 0.8, 0))
+                                * CFrame.Angles(u144 * v13, 0, 0)
+                            v1 = (CFrame.Angles(0, u145 * 0.2, 0))
+                                * CFrame.Angles(u144 * v14, 0, 0)
+                            v3 = u78
+                            v4 = u153[v3]
+
+                            if not v4 then
+                                u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            v3.Transform = v3.Transform * v2
+                            v4.right = v4.right * v2
+                            v3 = u88
+                            v2 = u153[v3]
+
+                            if not v2 then
+                                u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            v3.Transform = v3.Transform * v1
+                            v2.right = v2.right * v1
+                        else
+                            v11 = -u145
+                            v6 = math.sin(v11) * 0.25
+                            v1 = math.sin(v11) * 0.15
+                            v3 = u69
+                            v4 = CFrame.Angles(0, v11 - v6 - v1, 0)
+                            v11 = u153[v3]
+
+                            if not v11 then
+                                u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            v3.Transform = v4 * v3.Transform
+                            v11.left = v4 * v11.left
+                            v3 = u78
+                            v4 = CFrame.Angles(0, v6, 0)
+                            v2 = u153[v3]
+
+                            if not v2 then
+                                u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            v3.Transform = v4 * v3.Transform
+                            v2.left = v4 * v2.left
+                            v3 = u78
+                            v4 = CFrame.Angles(u144 * v13, 0, 0)
+                            v6 = u153[v3]
+
+                            if not v6 then
+                                u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            v3.Transform = v3.Transform * v4
+                            v6.right = v6.right * v4
+                            v3 = u88
+                            v4 = CFrame.Angles(0, v1, 0)
+                            local v15 = u153[v3]
+
+                            if not v15 then
+                                u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            v3.Transform = v4 * v3.Transform
+                            v15.left = v4 * v15.left
+                            v3 = u88
+                            v4 = CFrame.Angles(u144 * v14, 0, 0)
+                            v1 = u153[v3]
+
+                            if not v1 then
+                                u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            v3.Transform = v3.Transform * v4
+                            v1.right = v1.right * v4
+                        end
+
+                        if LeftShoulder then
+                            v1 = LeftShoulder
+                            v2 = CFrame.Angles(v7, 0, 0)
+                            v14 = u153[v1]
+
+                            if not v14 then
+                                u153[v1] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            v1.Transform = v1.Transform * v2
+                            v14.right = v14.right * v2
+                        end
+
+                        if u110 then
+                            v1 = u110
+                            v2 = CFrame.Angles(v7, 0, 0)
+                            v13 = u153[v1]
+
+                            if not v13 then
+                                u153[v1] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            v1.Transform = v1.Transform * v2
+                            v13.right = v13.right * v2
+                        end
+                    end
+                end)
+                u156 = (a1.AncestryChanged:Connect(function(a1_2, a2)
+                    -- Line: 269
+                    -- upvalues: removeAppliedOffsets (val), u167 (ref), u177 (ref), u156 (ref), u66 (upval), a1 (upval)
+                    if a2 ~= nil then
+                        return
+                    end
+
+                    removeAppliedOffsets()
+
+                    if u167 then
+                        u167:Disconnect()
+                    end
+
+                    if u177 then
+                        u177:Disconnect()
+                    end
+
+                    if u156 then
+                        u156:Disconnect()
+                    end
+
+                    u66[a1] = nil
+                end))
+                u66[a1] = true
+            end
+        end)
+    end
+end
+
+local function observePlayer(a1)
+    -- Line: 290
+    -- upvalues: LocalPlayer (val), u66 (val), u67 (val), RunService (val), getLocalAim (val), attachCharacter (val)
+    if a1 == LocalPlayer then
+        return
+    end
+
+    if a1.Character then
+        local Character = a1.Character
+
+        if not u66[Character] and not u67[Character] then
+            u67[Character] = true
+            task.spawn(function()
+                -- Line: 55
+                -- upvalues: Character (val), u67 (upval), RunService (upval), LocalPlayer (upval), getLocalAim (upval)
+                -- upvalues: u66 (upval)
+                local u14, u27, v1, v2, v3, v4
+                local v5 = os.clock() + 10
+
+                repeat
+                    u14 = Character:FindFirstChildOfClass("Humanoid")
+                    v1 = u14 and u14:FindFirstChildOfClass("Animator")
+                    u27 = Character:FindFirstChild("HumanoidRootPart")
+                    v2 = Character:FindFirstChild("LowerTorso")
+                    v3 = Character:FindFirstChild("UpperTorso")
+                    v4 = Character:FindFirstChild("Head")
+
+                    if u14 and v1 and u27 and v2 and v3 and v4 then
+                        break
+                    end
+
+                    task.wait(0.1)
+                until not Character.Parent or v5 <= os.clock()
+
+                u67[Character] = nil
+
+                if not Character.Parent then
+                    return
+                end
+
+                local u69 = v2
+
+                if u69 then
+                    u69 = v2:FindFirstChild("Root")
+                end
+
+                local u78 = v3
+
+                if u78 then
+                    u78 = v3:FindFirstChild("Waist")
+                end
+
+                local u88 = v4
+
+                if u88 then
+                    u88 = v4:FindFirstChild("Neck")
+                end
+
+                local LeftUpperArm = Character:FindFirstChild("LeftUpperArm")
+                local RightUpperArm = Character:FindFirstChild("RightUpperArm")
+                local LeftShoulder = LeftUpperArm
+
+                if LeftShoulder then
+                    LeftShoulder = LeftUpperArm:FindFirstChild("LeftShoulder")
+                end
+
+                local u110 = RightUpperArm
+
+                if u110 then
+                    u110 = RightUpperArm:FindFirstChild("RightShoulder")
+                end
+
+                if u14 and v1 and u27 and u69 and u78 and u88 then
+                    local u151
+                    local u144 = 0
+                    local u145 = 0
+                    local u146 = 0
+                    _, u151 = u27.CFrame:ToOrientation()
+                    local Position = u27.Position
+                    local u153 = {}
+                    local u156 = nil
+
+                    local function getAppliedOffsets(a1) -- Line: 103; upvalues: u153 (val)
+                        local v1 = u153[a1]
+
+                        if not v1 then
+                            u153[a1] = {left = CFrame.identity, right = CFrame.identity}
+                        end
+
+                        return v1
+                    end
+
+                    local function applyLeftOffset(a1, a2) -- Line: 115; upvalues: u153 (val)
+                        local v1 = u153[a1]
+
+                        if not v1 then
+                            u153[a1] = {left = CFrame.identity, right = CFrame.identity}
+                        end
+
+                        a1.Transform = a2 * a1.Transform
+                        v1.left = a2 * v1.left
+                    end
+
+                    local function applyRightOffset(a1, a2) -- Line: 121; upvalues: u153 (val)
+                        local v1 = u153[a1]
+
+                        if not v1 then
+                            u153[a1] = {left = CFrame.identity, right = CFrame.identity}
+                        end
+
+                        a1.Transform = a1.Transform * a2
+                        v1.right = v1.right * a2
+                    end
+
+                    local function removeAppliedOffsets() -- Line: 127; upvalues: u153 (val)
+                        local v1
+
+                        for i, j in u153 do
+                            if i.Parent then
+                                v1 = (j.left:Inverse()) * i.Transform
+                                i.Transform = v1 * j.right:Inverse()
+                            end
+                        end
+
+                        table.clear(u153)
+                    end
+
+                    local u167 = RunService.PreAnimation:Connect(removeAppliedOffsets)
+                    local u177 = RunService.PreSimulation:Connect(function(a1)
+                        -- Line: 140
+                        -- upvalues: Character (upval), u27 (ref), Position (ref), u146 (ref), u151 (ref), u14 (ref)
+                        -- upvalues: LocalPlayer (upval), getLocalAim (upval), u144 (ref), u145 (ref), u69 (val)
+                        -- upvalues: u153 (val), u78 (val), u88 (val), LeftShoulder (val), u110 (val)
+                        if Character.Parent and u27.Parent then
+                            local Y, v1, v2, v3, v4, v5, v6, v7, v8
+                            _, v5 = u27.CFrame:ToOrientation()
+                            local Position_2 = u27.Position
+                            u146 = if not (8 < (Position_2 - Position).Magnitude) then
+                                math.clamp(u146 - ((v5 - u151 + 3.141592653589793) % 6.283185307179586 - 3.141592653589793), -0.8726646259971648, 0.8726646259971648)
+                            else
+                                0
+                            u151 = v5
+                            Position = Position_2
+                            local v9 = (u14:GetState()) == Enum.HumanoidStateType.Climbing
+                            v5 = Character:FindFirstChild("GroundSmashing") ~= nil
+                            local v10 = v9 or v5
+
+                            if Character ~= LocalPlayer.Character then
+                                local Attribute = Character:GetAttribute("Aim")
+                                v6 = if not (typeof(Attribute) == "Vector2") then
+                                    0
+                                else
+                                    math.asin((math.clamp(Attribute.X, -0.95, 0.95)))
+                                Y = if not v8 then 0 else Attribute.Y
+                            else
+                                v7, v8 = getLocalAim(u27)
+                                v6 = v7
+                                Y = v8
+                            end
+
+                            if u14.Health <= 0 or v5 then
+                                v6 = 0
+                                Y = 0
+                            end
+
+                            v5 = Character:FindFirstChild("Gun")
+                            v7 = false
+
+                            if v5 ~= nil then
+                                v7 = v5:GetAttribute("Planting") == true
+                            end
+
+                            v5 = v7 or v9
+                            v6 = math.clamp(v6, -0.9599310885968813, 0.9599310885968813)
+                            local v11 = math.clamp(Y, -(if not v5 then 1.2217304763960306 else 3.141592653589793), v9)
+                            local v12 = math.clamp(a1, 0.004166666666666667, 0.1)
+                            local v13 = u144
+                            u144 = v13 + (v6 - v13) * (1 - math.exp(-18 * v12))
+                            u145 = u145
+                                + ((v11 - u145 + 3.141592653589793) % 6.283185307179586 - 3.141592653589793)
+                                    * (1 - math.exp(-18 * v12))
+                            u145 = math.clamp((u145 - 0 + 3.141592653589793) % 6.283185307179586 - 3.141592653589793, -v9, v9)
+                            local AssemblyLinearVelocity = u27.AssemblyLinearVelocity
+                            local Magnitude = (Vector3.new(AssemblyLinearVelocity.X, 0, AssemblyLinearVelocity.Z)).Magnitude
+                            v8 = if u14.Health <= 0 or v10 then
+                                20
+                            else
+                                if not (Magnitude > 1.25) then
+                                    if not (0.6981317007977318 < (math.abs(u146))) then 0.65 else 4
+                                else
+                                    5.5
+                            local v14 = u146
+                            u146 = v14 + (0 - v14) * (1 - math.exp(-v8 * v12))
+                            v13 = u69
+                            v14 = CFrame.Angles(0, u146, 0)
+                            v8 = u153[v13]
+
+                            if not v8 then
+                                u153[v13] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            v13.Transform = v13.Transform * v14
+                            v8.right = v8.right * v14
+                            v11 = Character:FindFirstChild("Crouched") ~= nil
+                            v6 = false
+
+                            if u144 < 0 then
+                                v6 = not v7
+                            end
+
+                            v7 = if not v6 then
+                                0
+                            else
+                                math.clamp((-u144 - 0.4363323129985824) / 0.5235987755982989, 0, 1)
+                            v7 = v7 * v7 * (3 - v7 * 2)
+
+                            if not v6 then
+                                v14 = 1 - (if not v11 then 0.25 else 0.15)
+                            else
+                                v9 = if not v11 then 0.38 else 0.32
+                                v1 = if not v11 then 0.5 else 0.55
+                                v13 = v9 + ((if not v11 then 0.6 else 0.55) - v9) * v7
+                                v14 = v1 + ((if not v11 then 0.38 else 0.4) - v1) * v7
+                            end
+
+                            v6 = if not v11 then 0.45 else 0.55
+                            v11 = v7 * 0.06981317007977317 + 0.4188790204786391
+                            v7 = math.clamp(u144 * v6, -v11, 0.4363323129985824)
+
+                            if not v5 then
+                                v2 = (CFrame.Angles(0, -u146 + u145 * 0.8, 0))
+                                    * CFrame.Angles(u144 * v13, 0, 0)
+                                v1 = (CFrame.Angles(0, u145 * 0.2, 0))
+                                    * CFrame.Angles(u144 * v14, 0, 0)
+                                v3 = u78
+                                v4 = u153[v3]
+
+                                if not v4 then
+                                    u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                end
+
+                                v3.Transform = v3.Transform * v2
+                                v4.right = v4.right * v2
+                                v3 = u88
+                                v2 = u153[v3]
+
+                                if not v2 then
+                                    u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                end
+
+                                v3.Transform = v3.Transform * v1
+                                v2.right = v2.right * v1
+                            else
+                                v11 = -u145
+                                v6 = math.sin(v11) * 0.25
+                                v1 = math.sin(v11) * 0.15
+                                v3 = u69
+                                v4 = CFrame.Angles(0, v11 - v6 - v1, 0)
+                                v11 = u153[v3]
+
+                                if not v11 then
+                                    u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                end
+
+                                v3.Transform = v4 * v3.Transform
+                                v11.left = v4 * v11.left
+                                v3 = u78
+                                v4 = CFrame.Angles(0, v6, 0)
+                                v2 = u153[v3]
+
+                                if not v2 then
+                                    u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                end
+
+                                v3.Transform = v4 * v3.Transform
+                                v2.left = v4 * v2.left
+                                v3 = u78
+                                v4 = CFrame.Angles(u144 * v13, 0, 0)
+                                v6 = u153[v3]
+
+                                if not v6 then
+                                    u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                end
+
+                                v3.Transform = v3.Transform * v4
+                                v6.right = v6.right * v4
+                                v3 = u88
+                                v4 = CFrame.Angles(0, v1, 0)
+                                local v15 = u153[v3]
+
+                                if not v15 then
+                                    u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                end
+
+                                v3.Transform = v4 * v3.Transform
+                                v15.left = v4 * v15.left
+                                v3 = u88
+                                v4 = CFrame.Angles(u144 * v14, 0, 0)
+                                v1 = u153[v3]
+
+                                if not v1 then
+                                    u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                end
+
+                                v3.Transform = v3.Transform * v4
+                                v1.right = v1.right * v4
+                            end
+
+                            if LeftShoulder then
+                                v1 = LeftShoulder
+                                v2 = CFrame.Angles(v7, 0, 0)
+                                v14 = u153[v1]
+
+                                if not v14 then
+                                    u153[v1] = {left = CFrame.identity, right = CFrame.identity}
+                                end
+
+                                v1.Transform = v1.Transform * v2
+                                v14.right = v14.right * v2
+                            end
+
+                            if u110 then
+                                v1 = u110
+                                v2 = CFrame.Angles(v7, 0, 0)
+                                v13 = u153[v1]
+
+                                if not v13 then
+                                    u153[v1] = {left = CFrame.identity, right = CFrame.identity}
+                                end
+
+                                v1.Transform = v1.Transform * v2
+                                v13.right = v13.right * v2
+                            end
+                        end
+                    end)
+                    u156 = (Character.AncestryChanged:Connect(function(a1, a2)
+                        -- Line: 269
+                        -- upvalues: removeAppliedOffsets (val), u167 (ref), u177 (ref), u156 (ref), u66 (upval)
+                        -- upvalues: Character (upval)
+                        if a2 ~= nil then
+                            return
+                        end
+
+                        removeAppliedOffsets()
+
+                        if u167 then
+                            u167:Disconnect()
+                        end
+
+                        if u177 then
+                            u177:Disconnect()
+                        end
+
+                        if u156 then
+                            u156:Disconnect()
+                        end
+
+                        u66[Character] = nil
+                    end))
+                    u66[Character] = true
+                end
+            end)
+        end
+    end
+
+    a1.CharacterAdded:Connect(attachCharacter)
+end
+
+for i, j in Players:GetPlayers() do
+    if j ~= LocalPlayer then
+        if j.Character then
+            local Character = j.Character
+
+            if not u66[Character] and not u67[Character] then
+                u67[Character] = true
+                task.spawn(function()
+                    -- Line: 55
+                    -- upvalues: Character (val), u67 (val), RunService (val), LocalPlayer (val), getLocalAim (val)
+                    -- upvalues: u66 (val)
+                    local u14, u27, v1, v2, v3, v4
+                    local v5 = os.clock() + 10
+
+                    repeat
+                        u14 = Character:FindFirstChildOfClass("Humanoid")
+                        v1 = u14 and u14:FindFirstChildOfClass("Animator")
+                        u27 = Character:FindFirstChild("HumanoidRootPart")
+                        v2 = Character:FindFirstChild("LowerTorso")
+                        v3 = Character:FindFirstChild("UpperTorso")
+                        v4 = Character:FindFirstChild("Head")
+
+                        if u14 and v1 and u27 and v2 and v3 and v4 then
+                            break
+                        end
+
+                        task.wait(0.1)
+                    until not Character.Parent or v5 <= os.clock()
+
+                    u67[Character] = nil
+
+                    if not Character.Parent then
+                        return
+                    end
+
+                    local u69 = v2
+
+                    if u69 then
+                        u69 = v2:FindFirstChild("Root")
+                    end
+
+                    local u78 = v3
+
+                    if u78 then
+                        u78 = v3:FindFirstChild("Waist")
+                    end
+
+                    local u88 = v4
+
+                    if u88 then
+                        u88 = v4:FindFirstChild("Neck")
+                    end
+
+                    local LeftUpperArm = Character:FindFirstChild("LeftUpperArm")
+                    local RightUpperArm = Character:FindFirstChild("RightUpperArm")
+                    local LeftShoulder = LeftUpperArm
+
+                    if LeftShoulder then
+                        LeftShoulder = LeftUpperArm:FindFirstChild("LeftShoulder")
+                    end
+
+                    local u110 = RightUpperArm
+
+                    if u110 then
+                        u110 = RightUpperArm:FindFirstChild("RightShoulder")
+                    end
+
+                    if u14 and v1 and u27 and u69 and u78 and u88 then
+                        local u151
+                        local u144 = 0
+                        local u145 = 0
+                        local u146 = 0
+                        _, u151 = u27.CFrame:ToOrientation()
+                        local Position = u27.Position
+                        local u153 = {}
+                        local u156 = nil
+
+                        local function getAppliedOffsets(a1) -- Line: 103; upvalues: u153 (val)
+                            local v1 = u153[a1]
+
+                            if not v1 then
+                                u153[a1] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            return v1
+                        end
+
+                        local function applyLeftOffset(a1, a2) -- Line: 115; upvalues: u153 (val)
+                            local v1 = u153[a1]
+
+                            if not v1 then
+                                u153[a1] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            a1.Transform = a2 * a1.Transform
+                            v1.left = a2 * v1.left
+                        end
+
+                        local function applyRightOffset(a1, a2) -- Line: 121; upvalues: u153 (val)
+                            local v1 = u153[a1]
+
+                            if not v1 then
+                                u153[a1] = {left = CFrame.identity, right = CFrame.identity}
+                            end
+
+                            a1.Transform = a1.Transform * a2
+                            v1.right = v1.right * a2
+                        end
+
+                        local function removeAppliedOffsets() -- Line: 127; upvalues: u153 (val)
+                            local v1
+
+                            for i, j in u153 do
+                                if i.Parent then
+                                    v1 = (j.left:Inverse()) * i.Transform
+                                    i.Transform = v1 * j.right:Inverse()
+                                end
+                            end
+
+                            table.clear(u153)
+                        end
+
+                        local u167 = RunService.PreAnimation:Connect(removeAppliedOffsets)
+                        local u177 = RunService.PreSimulation:Connect(function(a1)
+                            -- Line: 140
+                            -- upvalues: Character (upval), u27 (ref), Position (ref), u146 (ref), u151 (ref), u14 (ref)
+                            -- upvalues: LocalPlayer (upval), getLocalAim (upval), u144 (ref), u145 (ref), u69 (val)
+                            -- upvalues: u153 (val), u78 (val), u88 (val), LeftShoulder (val), u110 (val)
+                            if Character.Parent and u27.Parent then
+                                local Y, v1, v2, v3, v4, v5, v6, v7, v8
+                                _, v5 = u27.CFrame:ToOrientation()
+                                local Position_2 = u27.Position
+                                u146 = if not (8 < (Position_2 - Position).Magnitude) then
+                                    math.clamp(u146 - ((v5 - u151 + 3.141592653589793) % 6.283185307179586 - 3.141592653589793), -0.8726646259971648, 0.8726646259971648)
+                                else
+                                    0
+                                u151 = v5
+                                Position = Position_2
+                                local v9 = (u14:GetState()) == Enum.HumanoidStateType.Climbing
+                                v5 = Character:FindFirstChild("GroundSmashing") ~= nil
+                                local v10 = v9 or v5
+
+                                if Character ~= LocalPlayer.Character then
+                                    local Attribute = Character:GetAttribute("Aim")
+                                    v6 = if not (typeof(Attribute) == "Vector2") then
+                                        0
+                                    else
+                                        math.asin((math.clamp(Attribute.X, -0.95, 0.95)))
+                                    Y = if not v8 then 0 else Attribute.Y
+                                else
+                                    v7, v8 = getLocalAim(u27)
+                                    v6 = v7
+                                    Y = v8
+                                end
+
+                                if u14.Health <= 0 or v5 then
+                                    v6 = 0
+                                    Y = 0
+                                end
+
+                                v5 = Character:FindFirstChild("Gun")
+                                v7 = false
+
+                                if v5 ~= nil then
+                                    v7 = v5:GetAttribute("Planting") == true
+                                end
+
+                                v5 = v7 or v9
+                                v6 = math.clamp(v6, -0.9599310885968813, 0.9599310885968813)
+                                local v11 = math.clamp(Y, -(if not v5 then 1.2217304763960306 else 3.141592653589793), v9)
+                                local v12 = math.clamp(a1, 0.004166666666666667, 0.1)
+                                local v13 = u144
+                                u144 = v13 + (v6 - v13) * (1 - math.exp(-18 * v12))
+                                u145 = u145
+                                    + ((v11 - u145 + 3.141592653589793) % 6.283185307179586
+                                        - 3.141592653589793)
+                                        * (1 - math.exp(-18 * v12))
+                                u145 = math.clamp((u145 - 0 + 3.141592653589793) % 6.283185307179586 - 3.141592653589793, -v9, v9)
+                                local AssemblyLinearVelocity = u27.AssemblyLinearVelocity
+                                local Magnitude = (Vector3.new(AssemblyLinearVelocity.X, 0, AssemblyLinearVelocity.Z)).Magnitude
+                                v8 = if u14.Health <= 0 or v10 then
+                                    20
+                                else
+                                    if not (Magnitude > 1.25) then
+                                        if not (0.6981317007977318 < (math.abs(u146))) then 0.65 else 4
+                                    else
+                                        5.5
+                                local v14 = u146
+                                u146 = v14 + (0 - v14) * (1 - math.exp(-v8 * v12))
+                                v13 = u69
+                                v14 = CFrame.Angles(0, u146, 0)
+                                v8 = u153[v13]
+
+                                if not v8 then
+                                    u153[v13] = {left = CFrame.identity, right = CFrame.identity}
+                                end
+
+                                v13.Transform = v13.Transform * v14
+                                v8.right = v8.right * v14
+                                v11 = Character:FindFirstChild("Crouched") ~= nil
+                                v6 = false
+
+                                if u144 < 0 then
+                                    v6 = not v7
+                                end
+
+                                v7 = if not v6 then
+                                    0
+                                else
+                                    math.clamp((-u144 - 0.4363323129985824) / 0.5235987755982989, 0, 1)
+                                v7 = v7 * v7 * (3 - v7 * 2)
+
+                                if not v6 then
+                                    v14 = 1 - (if not v11 then 0.25 else 0.15)
+                                else
+                                    v9 = if not v11 then 0.38 else 0.32
+                                    v1 = if not v11 then 0.5 else 0.55
+                                    v13 = v9 + ((if not v11 then 0.6 else 0.55) - v9) * v7
+                                    v14 = v1 + ((if not v11 then 0.38 else 0.4) - v1) * v7
+                                end
+
+                                v6 = if not v11 then 0.45 else 0.55
+                                v11 = v7 * 0.06981317007977317 + 0.4188790204786391
+                                v7 = math.clamp(u144 * v6, -v11, 0.4363323129985824)
+
+                                if not v5 then
+                                    v2 = (CFrame.Angles(0, -u146 + u145 * 0.8, 0))
+                                        * CFrame.Angles(u144 * v13, 0, 0)
+                                    v1 = (CFrame.Angles(0, u145 * 0.2, 0))
+                                        * CFrame.Angles(u144 * v14, 0, 0)
+                                    v3 = u78
+                                    v4 = u153[v3]
+
+                                    if not v4 then
+                                        u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                    end
+
+                                    v3.Transform = v3.Transform * v2
+                                    v4.right = v4.right * v2
+                                    v3 = u88
+                                    v2 = u153[v3]
+
+                                    if not v2 then
+                                        u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                    end
+
+                                    v3.Transform = v3.Transform * v1
+                                    v2.right = v2.right * v1
+                                else
+                                    v11 = -u145
+                                    v6 = math.sin(v11) * 0.25
+                                    v1 = math.sin(v11) * 0.15
+                                    v3 = u69
+                                    v4 = CFrame.Angles(0, v11 - v6 - v1, 0)
+                                    v11 = u153[v3]
+
+                                    if not v11 then
+                                        u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                    end
+
+                                    v3.Transform = v4 * v3.Transform
+                                    v11.left = v4 * v11.left
+                                    v3 = u78
+                                    v4 = CFrame.Angles(0, v6, 0)
+                                    v2 = u153[v3]
+
+                                    if not v2 then
+                                        u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                    end
+
+                                    v3.Transform = v4 * v3.Transform
+                                    v2.left = v4 * v2.left
+                                    v3 = u78
+                                    v4 = CFrame.Angles(u144 * v13, 0, 0)
+                                    v6 = u153[v3]
+
+                                    if not v6 then
+                                        u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                    end
+
+                                    v3.Transform = v3.Transform * v4
+                                    v6.right = v6.right * v4
+                                    v3 = u88
+                                    v4 = CFrame.Angles(0, v1, 0)
+                                    local v15 = u153[v3]
+
+                                    if not v15 then
+                                        u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                    end
+
+                                    v3.Transform = v4 * v3.Transform
+                                    v15.left = v4 * v15.left
+                                    v3 = u88
+                                    v4 = CFrame.Angles(u144 * v14, 0, 0)
+                                    v1 = u153[v3]
+
+                                    if not v1 then
+                                        u153[v3] = {left = CFrame.identity, right = CFrame.identity}
+                                    end
+
+                                    v3.Transform = v3.Transform * v4
+                                    v1.right = v1.right * v4
+                                end
+
+                                if LeftShoulder then
+                                    v1 = LeftShoulder
+                                    v2 = CFrame.Angles(v7, 0, 0)
+                                    v14 = u153[v1]
+
+                                    if not v14 then
+                                        u153[v1] = {left = CFrame.identity, right = CFrame.identity}
+                                    end
+
+                                    v1.Transform = v1.Transform * v2
+                                    v14.right = v14.right * v2
+                                end
+
+                                if u110 then
+                                    v1 = u110
+                                    v2 = CFrame.Angles(v7, 0, 0)
+                                    v13 = u153[v1]
+
+                                    if not v13 then
+                                        u153[v1] = {left = CFrame.identity, right = CFrame.identity}
+                                    end
+
+                                    v1.Transform = v1.Transform * v2
+                                    v13.right = v13.right * v2
+                                end
+                            end
+                        end)
+                        u156 = (Character.AncestryChanged:Connect(function(a1, a2)
+                            -- Line: 269
+                            -- upvalues: removeAppliedOffsets (val), u167 (ref), u177 (ref), u156 (ref), u66 (upval)
+                            -- upvalues: Character (upval)
+                            if a2 ~= nil then
+                                return
+                            end
+
+                            removeAppliedOffsets()
+
+                            if u167 then
+                                u167:Disconnect()
+                            end
+
+                            if u177 then
+                                u177:Disconnect()
+                            end
+
+                            if u156 then
+                                u156:Disconnect()
+                            end
+
+                            u66[Character] = nil
+                        end))
+                        u66[Character] = true
+                    end
+                end)
+            end
+        end
+
+        j.CharacterAdded:Connect(attachCharacter)
+    end
+end
+
+Players.PlayerAdded:Connect(observePlayer)
